@@ -17,7 +17,8 @@ concurrency:
 
 jobs:
   decide:
-    if: github.event.pull_request.draft == false && github.event.pull_request.base.ref == 'main'
+    # upstream-only (its secrets, webhooks and reviewers): skipped in forks such as ailab-kr/hexa
+    if: github.repository == 'jesdga95/basalt' && (github.event.pull_request.draft == false && github.event.pull_request.base.ref == 'main')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

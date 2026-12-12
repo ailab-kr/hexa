@@ -17,6 +17,8 @@ permissions:
 
 jobs:
   announce:
+    # upstream-only (its secrets, webhooks and reviewers): skipped in forks such as ailab-kr/hexa
+    if: github.repository == 'jesdga95/basalt'
     runs-on: ubuntu-24.04
     steps:
       - name: Post to Discord
