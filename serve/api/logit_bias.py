@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 import re
 
-# the engine-side key of a request; the handler stores the checked map there, so only Chat Completions sets it
+# the engine-side key of a request; the handler stores the checked map there, for supported APIs
 REQUEST_KEY = "_logit_bias"
 
 
@@ -40,6 +40,22 @@ def engine_key(bias: dict[int, float] | None) -> str:
         return ""
     # Default :g rounds -99.99999 to -100, which the engine treats as a token ban.
     return " logit_bias=" + ",".join(f"{i}:{b:.9g}" for i, b in sorted(bias.items()))
+
+
+def checked_responses(req: dict, engine) -> dict[int, float]:
+    """The Responses relay also uses llama.cpp integer [token_id, bias] pairs."""
+    raw = req.get("logit_bias")
+    if isinstance(raw, list):
+        pairs = {}
+        for pair in raw:
+            if not isinstance(pair, list) or len(pair) != 2 or type(pair[0]) is not int:
+                raise ValueError("logit_bias: expected [integer token id, bias] pairs")
+            token, bias = pair
+            if token in pairs:
+                raise ValueError(f"logit_bias: token id {token} appears twice")
+            pairs[token] = bias
+        raw = pairs
+    return checked({"logit_bias": raw}, engine)
 
 
 def checked(req: dict, engine) -> dict[int, float]:

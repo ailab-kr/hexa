@@ -111,11 +111,27 @@ class Http(unittest.TestCase):
                     self.assertIn("logit_bias", json.loads(body)["error"]["message"])
         self.assertEqual(self.engine.requests, [])
 
-    def test_other_apis_do_not_forward_it(self):
+    def test_responses_bias(self):
+        for stream in (False, True):
+            for value in ({"7": -3}, [[7, -3]]):
+                self.engine.requests.clear()
+                code, body = self.post("/v1/responses", input="hi", logit_bias=value, stream=stream)
+                self.assertEqual(code, 200, body)
+                self.assertEqual(self.engine.requests[0][1][REQUEST_KEY], {7: -3.0})
+            for value in ([[7, 1], [7, 2]], [[True, 2]], [[7]], [[7, False]], [[-1, 1]], {"7": 101}):
+                self.engine.requests.clear()
+                code, body = self.post("/v1/responses", input="hi", logit_bias=value, stream=stream)
+                self.assertEqual(code, 400, body)
+                self.assertEqual(self.engine.requests, [])
+        self.engine.requests.clear()
+        code, _ = self.post("/v1/responses", input="hi", _logit_bias={"7": 99})
+        self.assertEqual(code, 200)
+        self.assertFalse(self.engine.requests[0][1].get(REQUEST_KEY))
+
+    def test_messages_does_not_forward_it(self):
         self.engine.requests.clear()
         body = {"logit_bias": {"7": -100}, "_logit_bias": {7: -100.0}}
         self.assertEqual(self.post("/v1/messages", **body)[0], 200)
-        self.assertEqual(self.post("/v1/responses", input="hi", **body)[0], 200)
         self.assertTrue(self.engine.requests)
         for _, sampling in self.engine.requests:
             self.assertNotIn("logit_bias", ProcessEngine.sampling_keys(sampling))

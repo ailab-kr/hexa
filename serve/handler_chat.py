@@ -11,7 +11,7 @@ from serve.api.responses import error_body as responses_error_body
 from serve.api.anthropic import anthropic_collect, anthropic_events
 from serve.engine.errors import EngineDied, EngineError, EngineStarting, EngineStuck, GpuBusy, ModelBusy
 from serve.api.grammar import REQUEST_KEY as GRAMMAR_KEY
-from serve.api.logit_bias import REQUEST_KEY as BIAS_KEY, checked as checked_bias
+from serve.api.logit_bias import REQUEST_KEY as BIAS_KEY, checked as checked_bias, checked_responses
 from serve.api.logprobs import REQUEST_KEY as LOGPROBS_KEY, checked as checked_logprobs
 from serve.config import checked_sampling
 from serve.frontend import anthropic_to_messages, forced_call, openai_to_messages
@@ -240,6 +240,10 @@ class ChatRoutes:
         self._open_live(responses_api.new_id("resp"), req)
         self._take_turn(bool(req.get("stream")), messages=messages)
         self.svc.load()
+        try:
+            req[BIAS_KEY] = checked_responses(req, self.svc.engine)
+        except ValueError as e:
+            raise ResponsesError(str(e), "logit_bias") from None
         try:
             ids, thinking, max_new = self.svc.prepare(messages, tools, kw, req.get("max_output_tokens") or 0, force=force,
                                                  image_access=self._image_access())
