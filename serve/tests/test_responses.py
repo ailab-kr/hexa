@@ -273,6 +273,19 @@ class Demo(Server):
 
 
 class OverHttp(Server):
+    def test_script_filter_is_request_scoped(self):
+        for mode in ("auto", "off", None):
+            with self.subTest(mode=mode):
+                self.engine.requests.clear()
+                body = {"input": "東京-A7"}
+                if mode:
+                    body["script_filter"] = mode
+                code, _ = self.post(body)
+                self.assertEqual(code, 200)
+                self.assertTrue(self.engine.requests)
+                for _, sampling in self.engine.requests:
+                    self.assertEqual(sampling.get("script_filter"), mode)
+
     def test_foreign_compaction_requires_readable_conversation(self):
         for kind in ("compaction", "context_compaction"):
             item = {"type": kind, "encrypted_content": "opaque-provider-history"}

@@ -1,6 +1,6 @@
 <p align="center"><img src="serve/web/mark.svg" width="80" alt=""></p>
 <h1 align="center">Hexa</h1>
-<p align="center"><strong>한국어 업무를 위한 NVIDIA Blackwell GPU 기반 로컬 추론 엔진</strong></p>
+<p align="center"><strong>다국어 정확성을 우선하는 NVIDIA Blackwell GPU 기반 로컬 추론 엔진</strong></p>
 <p align="center"><a href="README.md">English</a> · <strong>한국어</strong> · <a href="docs/models/index.md">지원 모델</a> · <a href="docs/configuration/index.md">설정</a> · <a href="CONTRIBUTING.md">기여 안내</a></p>
 
 Hexa(헥사)는 사용자 장비에서 언어 모델을 실행하고 OpenAI 및 Anthropic 호환 API를 제공합니다. 브라우저에서 요청을 확인하고, GPU 없이 앱 연동을 시험하고, 특정 토큰의 생성 확률을 조절할 수 있습니다.
@@ -73,6 +73,12 @@ Hexa는 `POST /v1/responses`에서 요청마다 토큰 가중치를 지정하는
 토큰 ID는 토크나이저에 따라 달라집니다. 가중치는 −100부터 100 사이의 유한한 숫자여야 합니다. 잘못된 쌍, 배열에서 중복된 ID, 지원하지 않는 슬롯 설정은 스트리밍 전에 HTTP 400으로 거절합니다. 모의 서버에서는 요청 처리 과정을 확인할 수 있습니다. 실제 토큰 선택이 어떻게 달라지는지 확인하려면 모델이 필요합니다.
 
 한국어 응답에 다른 문자가 섞이면 요청에 `"script_filter": "auto"`를 추가해 보세요. 설정 파일에서는 `script-filter`를 사용합니다. `ban-cjk`는 한글도 억제하므로 한국어 작업에서는 피하세요. 문자 혼입과 과제 정답률은 각각 측정합니다. [샘플링 설정](docs/configuration/index.md)과 [배치 처리](docs/architecture/batching.md)에서 자세한 내용을 확인할 수 있습니다.
+
+## 다국어 정확성과 현장 피드백
+
+[현장 요구사항과 오류 제보](https://github.com/ailab-kr/hexa/issues/new?template=field-report.md)는 어떤 언어로든 작성할 수 있습니다. 공개 가능한 예시 한 건과 필요한 결과를 알려 주세요. 재현 가능한 문제를 우선하고, 수정할 때마다 같은 오류를 잡아낼 테스트를 추가합니다.
+
+[다국어 검사](docs/multilingual.md)는 12개 언어의 단답형 질문, 여러 문자 체계가 섞인 식별자, 질문과 답변 언어가 다른 요청을 다룹니다. 기본 필터는 `off`입니다. 질문에 없는 문자가 답변에 필요할 때는 실제 업무 예시로 `auto`와 비교하세요.
 
 ## 테스트와 기여
 

@@ -1,6 +1,6 @@
 # Contributing to Hexa
 
-Open pull requests against [ailab-kr/hexa](https://github.com/ailab-kr/hexa) on `main`. English and Korean reports are welcome. Reproduce one failure at a time with the smallest public input, its expected result, the actual result, and the commit tested. Remove keys, private prompts, local paths, and identifying logs.
+Open pull requests against [ailab-kr/hexa](https://github.com/ailab-kr/hexa) on `main`. Reports in any language are welcome through the [field report form](https://github.com/ailab-kr/hexa/issues/new?template=field-report.md). Reproduce one failure at a time with the smallest public input, its expected result, the actual result, and the commit tested. Remove keys, private prompts, local paths, and identifying logs.
 
 한국어로도 기여할 수 있습니다. [한국어 시작 안내](README.ko.md)를 따라 환경을 확인하고, 문제가 재현되는 최소 입력과 기대 결과, 실제 결과, 테스트한 커밋을 함께 적어 주세요. 개인정보와 API 키는 삭제해 주세요.
 
@@ -8,7 +8,7 @@ Open pull requests against [ailab-kr/hexa](https://github.com/ailab-kr/hexa) on 
 
 - Follow the [quick start](README.md) and run the focused tests. Keep commands and code samples in both README files in sync.
 - For API changes, test the HTTP status, response body, and what reached the engine. Include streaming and non-streaming cases where relevant. Run the web checks with Node.js when changing the console.
-- For Korean generation, use the same weights, tokenizer, seed, prompt and sampling settings. Change one option per trial. Score correctness separately from unexpected scripts. Include a case where the prompt explicitly requests mixed scripts.
+- For [multilingual generation](docs/multilingual.md), use the same weights, tokenizer, seed, prompt and sampling settings. Change one option per trial. Score correctness separately from unexpected scripts. Include a case where the prompt explicitly requests mixed scripts.
 - Label mock results clearly. Report request validation latency separately from model loading, time to first token, and generation speed.
 
 The following engineering guidelines come from Basalt. Native identifiers and executable names remain compatible with that project.

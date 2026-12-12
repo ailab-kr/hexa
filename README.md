@@ -1,6 +1,6 @@
 <p align="center"><img src="serve/web/mark.svg" width="80" alt=""></p>
 <h1 align="center">Hexa</h1>
-<p align="center"><strong>Local LLM inference on NVIDIA Blackwell GPUs, with a focus on Korean workflows.</strong></p>
+<p align="center"><strong>Local LLM inference on NVIDIA Blackwell GPUs, with a focus on multilingual accuracy.</strong></p>
 <p align="center"><strong>English</strong> · <a href="README.ko.md">한국어</a> · <a href="docs/models/index.md">Models</a> · <a href="docs/configuration/index.md">Configuration</a> · <a href="CONTRIBUTING.md">Contributing</a></p>
 
 Hexa serves language models on your own hardware through OpenAI-compatible and Anthropic-compatible endpoints. You can inspect requests in a browser, try the API without a GPU, and control how individual tokens are sampled.
@@ -73,6 +73,12 @@ Hexa adds request-level token bias to `POST /v1/responses`. This lets a client r
 Token IDs depend on the tokenizer. Biases must be finite numbers from −100 to 100. Invalid pairs, duplicate IDs in a pair list, and unsupported slot configurations return HTTP 400 before streaming. The mock engine can test request handling, but only a real model can demonstrate a change in token selection.
 
 For Korean output, try `"script_filter": "auto"` in the request. The corresponding configuration key is `script-filter`. Avoid `ban-cjk` for Korean because it also suppresses Hangul. Measure language mixing and task correctness separately. See [sampling settings](docs/configuration/index.md) and [batching](docs/architecture/batching.md).
+
+## Multilingual accuracy and field reports
+
+[Report a workflow need or regression](https://github.com/ailab-kr/hexa/issues/new?template=field-report.md) in any language. Include one public example and the result you need. We prioritize reproducible failures and small fixes with regression tests.
+
+[Run the multilingual checks](docs/multilingual.md) for 12 languages, mixed-script IDs and cross-language instructions. The default filter is `off`. Compare `auto` on your workload, especially when the answer requires a script missing from the prompt.
 
 ## Test and contribute
 
