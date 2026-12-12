@@ -210,7 +210,7 @@ window.BASALT_LOCALES.tr = {
   "static.main.openLogsTitle": "Logları aç (L)",
   "static.main.pricingAndTotals": "Fiyatlandırma ve toplamlar",
   "static.main.supportBasalt": "Basalt'ı destekle",
-  "static.monitor.basaltRequests": "Basalt istekleri",
+  "static.monitor.basaltRequests": "AIMAX Magma istekleri",
   "static.monitor.requests": "İstekler",
   "static.monitor.clearAll": "Tümünü temizle",
   "topbar.chat": "Sohbet",
