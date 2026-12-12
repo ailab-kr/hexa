@@ -11,7 +11,7 @@ from serve.api.responses import error_body as responses_error_body
 from serve.api.anthropic import anthropic_collect, anthropic_events
 from serve.engine.errors import EngineDied, EngineError, EngineStarting, EngineStuck, GpuBusy, ModelBusy
 from serve.api.grammar import REQUEST_KEY as GRAMMAR_KEY
-from serve.api.logit_bias import REQUEST_KEY as BIAS_KEY, checked as checked_bias, checked_responses
+from serve.api.logit_bias import REQUEST_KEY as BIAS_KEY, check_engine as check_bias_engine, normalize as normalize_bias
 from serve.api.logprobs import REQUEST_KEY as LOGPROBS_KEY, checked as checked_logprobs
 from serve.config import checked_sampling
 from serve.frontend import anthropic_to_messages, forced_call, openai_to_messages
@@ -45,11 +45,12 @@ class ChatRoutes:
             tools, req.get("tool_choice"), req.get("tools"), req.get("response_format")))
         self.svc.reasoning_budget(req)                         # a bad value is a 400 before streaming
         stop_strings(req)                                 # likewise a bad stop
+        bias = normalize_bias(req.get("logit_bias"))
         self._open_live("chatcmpl-" + uuid.uuid4().hex[:24], req)
         req[LOGPROBS_KEY] = checked_logprobs(req)         # and a bad logprobs / top_logprobs
         self._take_turn(bool(req.get("stream")), messages=messages)
         self.svc.load()
-        req[BIAS_KEY] = checked_bias(req, self.svc.engine)     # a bad logit_bias is a 400 before streaming
+        req[BIAS_KEY] = check_bias_engine(bias, self.svc.engine)     # a bad logit_bias is a 400 before streaming
         ids, thinking, max_new = self.svc.prepare(messages, tools, kw, max_new, force=force,
                                              image_access=self._image_access())
         _debug_req("openai", req, messages, tools, max_new, thinking, len(ids))
@@ -229,6 +230,7 @@ class ChatRoutes:
             raise ResponsesError(str(e), "reasoning_budget_tokens") from None
         try:
             checked_sampling(req)
+            bias = normalize_bias(req.get("logit_bias"), allow_pairs=True)
             self.svc.require_more_samplers(req)
         except ValueError as e:
             raise ResponsesError(str(e), str(e).split(":")[0]) from None
@@ -241,7 +243,7 @@ class ChatRoutes:
         self._take_turn(bool(req.get("stream")), messages=messages)
         self.svc.load()
         try:
-            req[BIAS_KEY] = checked_responses(req, self.svc.engine)
+            req[BIAS_KEY] = check_bias_engine(bias, self.svc.engine)
         except ValueError as e:
             raise ResponsesError(str(e), "logit_bias") from None
         try:

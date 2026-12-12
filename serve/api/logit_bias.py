@@ -8,19 +8,27 @@ import re
 REQUEST_KEY = "_logit_bias"
 
 
-def normalize(value, vocab_size: int | None = None) -> dict[int, float]:
+def normalize(value, vocab_size: int | None = None, *, allow_pairs: bool = False) -> dict[int, float]:
     """The request's `logit_bias` as {token id: bias}; ValueError naming the problem otherwise.  Biases are -100..100
     (-100 bans the token); an empty or absent map is no bias."""
     if value is None:
         return {}
-    if not isinstance(value, dict):
+    pairs = allow_pairs and isinstance(value, list)
+    if not pairs and not isinstance(value, dict):
         raise ValueError("logit_bias: expected an object mapping token ids to biases")
     out: dict[int, float] = {}
-    for key, bias in value.items():
-        if isinstance(key, bool) or not isinstance(key, (str, int)) or not re.fullmatch(r"[0-9]+", str(key)):
+    entries = value if pairs else value.items()
+    for entry in entries:
+        if pairs and (not isinstance(entry, list) or len(entry) != 2 or type(entry[0]) is not int):
+            raise ValueError("logit_bias: expected [integer token id, bias] pairs")
+        key, bias = entry
+        if type(key) is int:
+            token = key
+        elif isinstance(key, str) and re.fullmatch(r"[0-9]+", key):
+            token = int(key)
+        else:
             raise ValueError(f"logit_bias: {key!r} is not a token id (a non-negative whole number)")
-        token = int(key)
-        if token > 2**31 - 1 or (vocab_size is not None and token >= vocab_size):
+        if not 0 <= token <= 2**31 - 1 or (vocab_size is not None and token >= vocab_size):
             raise ValueError(f"logit_bias: token id {token} is outside the model's vocabulary")
         if token in out:
             raise ValueError(f"logit_bias: token id {token} appears twice")
@@ -42,33 +50,26 @@ def engine_key(bias: dict[int, float] | None) -> str:
     return " logit_bias=" + ",".join(f"{i}:{b:.9g}" for i, b in sorted(bias.items()))
 
 
-def checked_responses(req: dict, engine) -> dict[int, float]:
-    """The Responses relay also uses llama.cpp integer [token_id, bias] pairs."""
-    raw = req.get("logit_bias")
-    if isinstance(raw, list):
-        pairs = {}
-        for pair in raw:
-            if not isinstance(pair, list) or len(pair) != 2 or type(pair[0]) is not int:
-                raise ValueError("logit_bias: expected [integer token id, bias] pairs")
-            token, bias = pair
-            if token in pairs:
-                raise ValueError(f"logit_bias: token id {token} appears twice")
-            pairs[token] = bias
-        raw = pairs
-    return checked({"logit_bias": raw}, engine)
-
-
 def checked(req: dict, engine) -> dict[int, float]:
-    """The request's bias, refused when this engine cannot apply it.  The engine reports its vocabulary size as
-    INFO logit_bias=N (absent from a started engine: no support).  An engine that has not started (lazy load) or has
-    no `info` (the mock) is not judged."""
+    return check_engine(normalize(req.get("logit_bias")), engine)
+
+
+def check_engine(bias: dict[int, float], engine) -> dict[int, float]:
+    """Check the normalized values against the capabilities reported after lazy loading."""
+    if not bias:
+        return bias
     info = getattr(engine, "info", None)
     started = isinstance(info, dict) and "context" in info
     vocab = info.get("logit_bias") if started else None
     known = isinstance(vocab, int) and vocab > 1
-    bias = normalize(req.get("logit_bias"), vocab if known else None)
-    if bias and started and not known:
+    if known:
+        largest = max(bias)
+        if largest >= vocab:
+            raise ValueError(f"logit_bias: token id {largest} is outside the model's vocabulary")
+        if len(bias) == vocab and all(b == -100 for b in bias.values()):
+            raise ValueError("logit_bias: it bans every token")
+    if started and not known:
         raise ValueError("logit_bias: this engine build cannot apply token biases")
-    if bias and getattr(engine, "batch", 0) and not (isinstance(info, dict) and info.get("slot_bias")):
+    if getattr(engine, "batch", 0) and not (isinstance(info, dict) and info.get("slot_bias")):
         raise ValueError("logit_bias: not supported beside other slots on this model")
     return bias

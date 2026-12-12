@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import sys
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -54,6 +55,8 @@ class Parsing(unittest.TestCase):
         req = {"logit_bias": {"5": 1}}
         started = SimpleNamespace(info={"context": 4096, "logit_bias": 10})
         self.assertEqual(checked(req, started), {5: 1.0})
+        with self.assertRaisesRegex(ValueError, "every token"):
+            checked({"logit_bias": {str(i): -100 for i in range(10)}}, started)
         with self.assertRaisesRegex(ValueError, "outside the model's vocabulary"):
             checked({"logit_bias": {"10": 1}}, started)
         with self.assertRaisesRegex(ValueError, "cannot apply"):
@@ -110,6 +113,24 @@ class Http(unittest.TestCase):
                     self.assertEqual(code, 400, body)
                     self.assertIn("logit_bias", json.loads(body)["error"]["message"])
         self.assertEqual(self.engine.requests, [])
+
+    def test_invalid_bias_does_not_load_the_model(self):
+        for path, bad in (("/v1/responses", [[7, 1000]]), ("/v1/chat/completions", {"7": -101})):
+            with self.subTest(path=path), mock.patch.object(Service, "load", autospec=True) as load:
+                code, body = self.post(path, input="hi", logit_bias=bad, stream=True)
+                self.assertEqual(code, 400, body)
+                self.assertIn("logit_bias", body)
+                load.assert_not_called()
+
+    def test_invalid_bias_after_load_is_still_rejected(self):
+        # A lazy engine only advertises the real vocabulary size after load.
+        def loaded(service):
+            self.engine.info = {"context": 4096, "logit_bias": 8}
+        with mock.patch.object(Service, "load", loaded):
+            code, body = self.post("/v1/responses", input="hi", logit_bias=[[8, -2]])
+            self.assertEqual(code, 400, body)
+            self.assertIn("vocabulary", body)
+            self.assertEqual(self.engine.requests, [])
 
     def test_responses_bias(self):
         for stream in (False, True):
