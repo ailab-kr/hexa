@@ -41,7 +41,7 @@ from serve.engine import suspend  # noqa: E402
 from serve.engine.errors import EngineStartError  # noqa: E402
 from serve.engine.image_source import image_sources_of  # noqa: E402
 from serve.engine.flags import flag_value  # noqa: E402
-from serve.engine.mock import MockEngine  # noqa: E402
+from serve.engine.mock import DemoEngine, MockEngine  # noqa: E402
 from serve.engine.process import ProcessEngine  # noqa: E402
 from serve.engine.vision import (EngineVision, Vision, check_gpu, child_env, engine_args, flag_refused, gpu_card_name,  # noqa: E402
                                  VIDEO_MAX_TOKENS, gpu_text, gpus_in_play, model_plan, vision_card, vision_env, vision_item)
@@ -427,8 +427,9 @@ def build_model(a, cfg: dict, logs, multi: bool, known) -> Service:
         if isinstance(vision, EngineVision):
             vision.attach(engine)
     else:
-        engine, vision, sampling_defaults = MockEngine(tok, a.script or [
-            "Thinking about it.</think>\n\nHello from the mock engine."], batch=a.max_running or 0), None, dict(a.sampling_launch)
+        batch = a.max_running or 0
+        engine = MockEngine(tok, a.script, batch=batch) if a.script else DemoEngine(tok, batch=batch)
+        vision, sampling_defaults = None, dict(a.sampling_launch)
         has_grammar = True
     # the model's exported template, else the bundled one
     template = files["chat_template.jinja"].decode("utf-8") if "chat_template.jinja" in files else \

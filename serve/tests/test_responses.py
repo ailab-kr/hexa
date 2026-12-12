@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from serve.frontend import ChatTemplate  # noqa: E402
 from serve.api.responses import (ENCRYPTED_PREFIX, ResponsesError, input_messages, request_tools,  # noqa: E402
                              allowed_tool_choice, template_kwargs, text_format)
-from serve.engine.mock import MockEngine  # noqa: E402
+from serve.engine.mock import DemoEngine, MockEngine  # noqa: E402
 from serve.handler import serve  # noqa: E402
 from serve.service import Service  # noqa: E402
 from serve.util.text import ByteTokenizer  # noqa: E402
@@ -258,6 +258,18 @@ class Server(unittest.TestCase):
         finally:
             c.close()
 
+
+
+class Demo(Server):
+    def test_budget_boundary_does_not_replay_reasoning(self):
+        self.svc.engine = DemoEngine(self.tok)
+        for limit in (256, 512):
+            with self.subTest(limit=limit):
+                code, result = self.post({"input": "hello", "max_output_tokens": limit})
+                self.assertEqual(code, 200)
+                texts = [part["text"] for item in result["output"] for part in item.get("content", [])
+                         if part["type"] == "output_text"]
+                self.assertEqual(texts, ["Hello from the mock engine."])
 
 
 class OverHttp(Server):

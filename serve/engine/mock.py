@@ -67,6 +67,15 @@ class MockEngine:
         self.requests.append((list(ids), dict(sampling or {})))
         self.last_prompt = list(ids)
         self.last_embeddings = embeddings
+        script = self._next_script(ids)
+        for t in script[:max_new]:
+            if cancel.is_set():
+                return
+            if self.delay:
+                time.sleep(self.delay)
+            yield t
+
+    def _next_script(self, ids):
         script = self.script
         if self.route:
             script = self.scripts[self.route(list(ids))]
@@ -74,9 +83,23 @@ class MockEngine:
             script = self.scripts[min(self.turns, len(self.scripts) - 1)]
             self.turns += 1
         self.script = script
-        for t in script[:max_new]:
-            if cancel.is_set():
-                return
-            if self.delay:
-                time.sleep(self.delay)
-            yield t
+        return script
+
+
+class DemoEngine(MockEngine):
+    """The built-in CLI demo can span multiple passes of the same request."""
+
+    ANSWER = "Hello from the mock engine."
+
+    def __init__(self, tokenizer, batch=0):
+        super().__init__(tokenizer, "Thinking about it.</think>\n\n" + self.ANSWER, batch=batch)
+
+    def _next_script(self, ids):
+        # The answer budget can pause generation even after the closing tag.
+        # Recover progress from this prompt, independent of other concurrent turns.
+        tail = self.tok.decode(ids[-96:])
+        _, closed, partial = tail.rpartition("</think>")
+        if closed and self.ANSWER.startswith(partial.lstrip()):
+            rest = self.ANSWER[len(partial.lstrip()):]
+            return self.tok.encode(rest + IM_END, parse_special=True)
+        return self.script
