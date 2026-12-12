@@ -22,7 +22,8 @@ concurrency:
 
 jobs:
   sync:
-    if: github.ref == 'refs/heads/main'
+    # upstream-only (its secrets, webhooks and reviewers): skipped in forks such as ailab-kr/hexa
+    if: github.repository == 'jesdga95/basalt' && (github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

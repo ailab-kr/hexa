@@ -16,6 +16,8 @@ concurrency:
 
 jobs:
   label:
+    # upstream-only (its secrets, webhooks and reviewers): skipped in forks such as ailab-kr/hexa
+    if: github.repository == 'jesdga95/basalt'
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
