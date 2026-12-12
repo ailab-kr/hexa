@@ -254,6 +254,11 @@ bool Engine::slot_windows_s0(Session* const* ss, const basalt::model::DecodeRequ
                 }
             }
             ch.v0->set_slot_sampling(s.b_, sp);
+            // the slot's own logit bias for its draws (a prompt read draws nothing)
+            const size_t b = (size_t) s.b_;
+            const bool biased = r.sampling != nullptr && b < slot_bias_.size() && !slot_bias_[b].empty();
+            if (!ch.v0->set_slot_bias(s.b_, biased ? slot_bias_[b].data() : nullptr, biased ? slot_bias_gen_[b] : 0, e))
+                return false;
         }
         lens[i] = r.n_tokens;
         pos[i] = r.pos;

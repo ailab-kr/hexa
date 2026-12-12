@@ -52,6 +52,9 @@ class EngineInfo(unittest.TestCase):
         self.assertEqual(info_facts(line)["lookup"], 3)
         self.assertEqual(info_facts(line)["spec"], 8)
 
+    def test_slot_bias_parses_as_a_flag(self):
+        self.assertEqual(info_facts("INFO logit_bias=248320 context=65536 batch_slots=4 continuous=1 slot_bias=1\n")["slot_bias"], 1)
+
     def test_a_later_info_line_updates_the_fact_and_stays_out_of_the_reply(self):
         with tempfile.TemporaryDirectory() as d:
             script, log = Path(d) / "fake_engine.py", Path(d) / "engine.log"
