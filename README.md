@@ -1,14 +1,14 @@
-# <img src="serve/web/mark.svg" width="38" alt=""> AIMAX Magma
+# <img src="serve/web/mark.svg" width="38" alt=""> Magma
 
 **한국어 업무를 위한 로컬 AI 추론 엔진** · 개발 초기 단계
 
-AIMAX Magma는 NVIDIA Blackwell GPU에서 언어 모델을 실행하고 OpenAI 호환 API로 업무 앱과 연결합니다.
+Magma(마그마)는 NVIDIA Blackwell GPU에서 언어 모델을 실행하고 OpenAI 호환 API로 업무 앱과 연결합니다.
 한국어 답변의 문자 혼입을 줄이고, 앱이 보낸 생성 설정이 실제 추론에 반영되는지 검증하는 데 집중합니다.
 
-## Strata → Basalt → AIMAX Magma
+## Strata → Basalt → Magma
 
 [Strata](https://github.com/Niko1221/Strata)에서 출발한 [Basalt](https://github.com/jesdga95/basalt)의 추론 엔진과 서버를 이어받았습니다.
-AIMAX Magma의 첫 변경은 Strata가 지원하는 토큰 번호와 가중치 쌍을 Basalt 기반 서버의 Responses API에서도 처리하도록 한 것입니다.
+Magma의 첫 변경은 Strata가 지원하는 토큰 번호와 가중치 쌍을 Basalt 기반 서버의 Responses API에서도 처리하도록 한 것입니다.
 기존 모델 파일과 빌드 도구의 호환성을 위해 `.basalt` 형식과 `bin/basalt` 실행 파일 이름을 유지합니다.
 
 ## 로컬에서 시작하기
@@ -16,8 +16,8 @@ AIMAX Magma의 첫 변경은 Strata가 지원하는 토큰 번호와 가중치 �
 Python 3.12 이상과 [uv](https://docs.astral.sh/uv/)가 있으면 GPU 없이 모의 응답으로 화면과 요청 경로를 확인할 수 있습니다.
 
 ```sh
-git clone https://github.com/ailab-kr/aimax-magma.git
-cd aimax-magma
+git clone https://github.com/ailab-kr/Magma.git
+cd Magma
 uv sync --locked
 uv run python -m serve.server --mock-engine --host 127.0.0.1 --port 8080
 ```
