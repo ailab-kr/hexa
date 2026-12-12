@@ -338,6 +338,15 @@ def make_handler(target: Service | Router, surface=None, web_port=None, api_scri
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+            if os.name == "nt" and code >= 400 and self.command == "POST" and self.close_connection:
+                # Winsock can reset an early rejection if the body is still arriving.
+                # Send EOF first, then discard at most one buffer without parsing it.
+                try:
+                    self.connection.shutdown(socket.SHUT_WR)
+                    self.connection.settimeout(0.05)
+                    self.connection.recv(65536)
+                except OSError:
+                    pass
 
         def _died(self, e) -> str:
             """An engine error's message; the restart hint applies while the server runs."""

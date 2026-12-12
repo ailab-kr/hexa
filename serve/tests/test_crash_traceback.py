@@ -26,6 +26,11 @@ os.kill(os.getpid(), signal.SIGSEGV)
 
 
 class CrashTraceback(unittest.TestCase):
+    def test_server_enables_fault_handler(self):
+        code = "import faulthandler; faulthandler.disable(); import serve.server; assert faulthandler.is_enabled()"
+        subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True, timeout=120)
+
+    @unittest.skipIf(sys.platform == "win32", "os.kill on Windows terminates with an exit code, not a POSIX signal")
     def test_a_segfault_after_the_server_is_imported_dumps_a_python_traceback(self):
         proc = subprocess.run([sys.executable, "-c", CRASH], cwd=ROOT, capture_output=True, text=True,
                               timeout=120)
