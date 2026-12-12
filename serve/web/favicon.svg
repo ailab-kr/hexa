@@ -1,11 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Magma">
-  <defs>
-    <linearGradient id="heat" x1="0" y1="0" x2=".3" y2="1">
-      <stop stop-color="#ffd583"/>
-      <stop offset=".46" stop-color="#ff8d39"/>
-      <stop offset="1" stop-color="#f04425"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="14" fill="#141517"/>
-  <path fill="url(#heat)" d="M5 50 19 13h8l5 15 5-15h8l14 37H48l-7-21-6 17h-6l-6-17-7 21Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Hexa">
+  <path fill="#ffb75a" d="M32 2 58 17 32 32 6 17Z"/>
+  <path fill="#ff7436" d="M6 17 32 32V62L6 47Z"/>
+  <path fill="#df4923" d="M58 17 32 32V62L58 47Z"/>
+  <path fill="#11151a" d="M14 21.6 21 25.6V36L32 42.4 43 36V25.6L50 21.6V51.6L43 55.6V44.2L32 50.6 21 44.2V55.6L14 51.6Z"/>
 </svg>

@@ -1,62 +1,91 @@
-# <img src="serve/web/mark.svg" width="38" alt=""> Magma
+<p align="center"><img src="serve/web/mark.svg" width="80" alt=""></p>
+<h1 align="center">Hexa</h1>
+<p align="center"><strong>Local LLM inference on NVIDIA Blackwell GPUs, with a focus on Korean workflows.</strong></p>
+<p align="center"><strong>English</strong> · <a href="README.ko.md">한국어</a> · <a href="docs/models/index.md">Models</a> · <a href="docs/configuration/index.md">Configuration</a> · <a href="CONTRIBUTING.md">Contributing</a></p>
 
-**한국어 업무를 위한 로컬 AI 추론 엔진** · 개발 초기 단계
+Hexa serves language models on your own hardware through OpenAI-compatible and Anthropic-compatible endpoints. You can inspect requests in a browser, try the API without a GPU, and control how individual tokens are sampled.
 
-Magma(마그마)는 NVIDIA Blackwell GPU에서 언어 모델을 실행하고 OpenAI 호환 API로 업무 앱과 연결합니다.
-한국어 답변의 문자 혼입을 줄이고, 앱이 보낸 생성 설정이 실제 추론에 반영되는지 검증하는 데 집중합니다.
+**Project status · Early development.** Hexa is a fork of [Basalt](https://github.com/jesdga95/basalt), which builds on [Strata](https://github.com/Niko1221/Strata). The name comes from the hexagonal columns found in cooling basalt. The native executable is still called `basalt` and model files keep their `.basalt` extension. Build from this repository to get Hexa's changes.
 
-## Strata → Basalt → Magma
+## Start with the API
 
-[Strata](https://github.com/Niko1221/Strata)에서 출발한 [Basalt](https://github.com/jesdga95/basalt)의 추론 엔진과 서버를 이어받았습니다.
-Magma의 첫 변경은 Strata가 지원하는 토큰 번호와 가중치 쌍을 Basalt 기반 서버의 Responses API에서도 처리하도록 한 것입니다.
-기존 모델 파일과 빌드 도구의 호환성을 위해 `.basalt` 형식과 `bin/basalt` 실행 파일 이름을 유지합니다.
-
-## 로컬에서 시작하기
-
-Python 3.12 이상과 [uv](https://docs.astral.sh/uv/)가 있으면 GPU 없이 모의 응답으로 화면과 요청 경로를 확인할 수 있습니다.
+Install [uv](https://docs.astral.sh/uv/) and use Python 3.12 or newer. The mock server runs a scripted reply, so you can check a client integration before downloading weights.
 
 ```sh
-git clone https://github.com/ailab-kr/Magma.git
-cd Magma
+git clone https://github.com/ailab-kr/hexa.git
+cd hexa
 uv sync --locked
-uv run python -m serve.server --mock-engine --host 127.0.0.1 --port 8080
+uv run --locked python -m serve.server --mock-engine --host 127.0.0.1 --port 8080
 ```
 
-브라우저에서 [로컬 콘솔](http://127.0.0.1:8080)을 엽니다. 모의 서버는 실제 모델의 정확도나 속도를 측정하지 않습니다.
-GPU 추론은 [플랫폼 요건](docs/platforms.md)을 확인한 뒤 [빌드 안내](docs/building.md)에 따라 이 저장소의 소스를 빌드합니다.
+Open the [console](http://127.0.0.1:8080/) or the [request monitor](http://127.0.0.1:8080/api-monitor). Keep the server running and save the following as `hello.py` in another terminal. Run `uv run --locked python hello.py`.
+
+```python
+import json
+from urllib.request import Request, urlopen
+
+base = "http://127.0.0.1:8080/v1"
+with urlopen(f"{base}/models", timeout=10) as response:
+    model = json.load(response)["data"][0]["id"]
+
+body = {"model": model, "input": "한국어로 짧게 인사해 주세요.", "max_output_tokens": 256}
+request = Request(f"{base}/responses", json.dumps(body).encode(),
+                  {"Content-Type": "application/json"})
+with urlopen(request, timeout=120) as response:
+    result = json.load(response)
+
+print(result["status"])
+for item in result["output"]:
+    for part in item.get("content") or []:
+        if part["type"] == "output_text":
+            print(part["text"])
+```
+
+A successful mock request prints `completed` and a canned response. With a real model loaded, the same request asks for a short greeting in Korean. If several models are registered, select the intended model ID instead of the first entry.
+
+## Run a model on a GPU
+
+| Component | What you need |
+| --- | --- |
+| Hardware | NVIDIA Blackwell GPU (sm_120) on Linux or Windows x64, or a supported [Arm64 system](docs/arm64.md) (sm_121) |
+| Build | CMake 3.30+ for the release preset, CUDA toolkit, and a supported C++ compiler. Check [build requirements](docs/building.md) and [platforms](docs/platforms.md). |
+| Model | A compatible [model pack](docs/models/index.md) with sufficient VRAM and system memory. Weights have their own licenses. |
+
+Stop the mock server with Ctrl+C. From the repository root, replace `./models/model.basalt` with the file you downloaded. See the [Qwen4 model guide](docs/models/qwen4-35b-a3b.md) for one example.
 
 ```sh
 cmake --workflow --preset release
 bin/basalt doctor
-bin/basalt serve --model /path/to/model.basalt
+bin/basalt serve --model ./models/model.basalt --host 127.0.0.1 --port 8080
 ```
 
-## 첫 기능과 검증 범위
+On Windows, use `.\bin\basalt.exe` for the last two commands. Check [health and startup](docs/running.md) if loading fails. The examples bind to the local machine.
 
-- `POST /v1/responses`의 `logit_bias`는 객체와 숫자 쌍 목록을 받습니다. 예를 들어 `{"57": -3}`과 `[[57, -3]]`은 같은 가중치를 지정합니다.
-- 잘못된 토큰 번호, 중복 항목, 허용 범위 밖의 가중치와 지원하지 않는 슬롯 설정은 스트리밍 전에 HTTP 400으로 거절합니다.
-- 지원 여부는 모델과 엔진이 보고한 기능에 따라 달라집니다. 모든 KV 캐시 모드에서 슬롯별 가중치를 지원하는 것은 아닙니다.
-- 다음 실험에서는 요청 처리, 문자 혼입, 초안 생성 사용 여부를 각각 분리해 측정합니다. 통과율과 응답 시간을 별도 지표로 기록합니다.
+## What Hexa changes
+
+Hexa adds request-level token bias to `POST /v1/responses`. This lets a client reuse its token table when switching from a Strata server. Both forms below apply the same adjustment to token ID 57.
+
+| JSON field | Format |
+| --- | --- |
+| `"logit_bias": {"57": -3}` | Object keyed by token ID |
+| `"logit_bias": [[57, -3]]` | Array of integer ID and numeric bias pairs |
+
+Token IDs depend on the tokenizer. Biases must be finite numbers from −100 to 100. Invalid pairs, duplicate IDs in a pair list, and unsupported slot configurations return HTTP 400 before streaming. The mock engine can test request handling, but only a real model can demonstrate a change in token selection.
+
+For Korean output, try `"script_filter": "auto"` in the request. The corresponding configuration key is `script-filter`. Avoid `ban-cjk` for Korean because it also suppresses Hangul. Measure language mixing and task correctness separately. See [sampling settings](docs/configuration/index.md) and [batching](docs/architecture/batching.md).
+
+## Test and contribute
+
+Run the focused API and console checks without a GPU.
 
 ```sh
-uv run python -m unittest serve.tests.test_logit_bias serve.tests.test_responses serve.tests.test_live_usage.WebApp
+uv run --locked python -m unittest serve.tests.test_logit_bias serve.tests.test_responses serve.tests.test_live_usage.WebApp
 ```
 
-[원본 프로젝트 문서](https://github.com/jesdga95/basalt/tree/72a73de27a9d03d0c7fff5829917c20afc5aef6e) · [라이선스](LICENSE) · [제3자 고지](THIRD_PARTY_LICENSES)
+For the server suite, run `uv sync --locked --group test` followed by `uv run --locked --group test python -m pytest serve/tests -q`. Native changes also need the checks in the [build guide](docs/building.md).
 
-## Credits
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Include a minimal example, expected and observed output, and a regression test. For performance changes, report the GPU, model, KV format, prompt length, output length, and sampling settings. Remove private prompts and credentials from shared examples.
 
-- **Code:** [Strata](https://github.com/Niko1221/Strata), the project Basalt forks (MIT); [Infernix](https://github.com/Wallawalla47/Infernix)
-  (Ian Ranson and contributors, Apache-2.0), whose kernels are adapted; [ggml and llama.cpp](https://github.com/ggml-org/llama.cpp)
-  (MIT); and [NInfer](https://github.com/Neroued/ninfer) (Neroued and contributors, Apache-2.0), whose FP8, int8 and expert
-  kernels are adapted. Licences: [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).
-- **Models:** [Qwen](https://huggingface.co/Qwen), [DeepSeek](https://huggingface.co/deepseek-ai), [Tencent](https://huggingface.co/tencent) (Hy4-flash), Thinking Machines Lab (Inkling 2 Mini), [Baidu](https://huggingface.co/baidu) (ERNIE-5.5-Flash) and [Google](https://huggingface.co/google) (Gemma 4), under the licences on their cards;
-  [Unsloth](https://huggingface.co/unsloth)'s GGUFs; [NVIDIA](https://huggingface.co/nvidia)'s NVFP4 checkpoints;
-  [QUASAR-QAT](https://huggingface.co/QUASAR-QAT/Qwen3.8-27B-QUASAR-NVFP4)'s NVFP4 27B (Apache-2.0); [z-lab](https://huggingface.co/z-lab/Qwen3.8-27B-DFlash2)'s DFlash 2 drafter.
+## License and credits
 
-Thank you to everyone who has [contributed](https://github.com/jesdga95/basalt/graphs/contributors) or
-[sponsored](https://github.com/sponsors/jesdga95) the project.
-
-## License
-
-MIT, see [LICENSE](LICENSE).
+Hexa is distributed under the [MIT License](LICENSE). See [Acknowledgments](ACKNOWLEDGMENTS.md) and [third-party notices](THIRD_PARTY_LICENSES) for upstream contributors, dependencies, and model sources.

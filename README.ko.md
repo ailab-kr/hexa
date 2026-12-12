@@ -1,0 +1,91 @@
+<p align="center"><img src="serve/web/mark.svg" width="80" alt=""></p>
+<h1 align="center">Hexa</h1>
+<p align="center"><strong>한국어 업무를 위한 NVIDIA Blackwell GPU 기반 로컬 추론 엔진</strong></p>
+<p align="center"><a href="README.md">English</a> · <strong>한국어</strong> · <a href="docs/models/index.md">지원 모델</a> · <a href="docs/configuration/index.md">설정</a> · <a href="CONTRIBUTING.md">기여 안내</a></p>
+
+Hexa(헥사)는 사용자 장비에서 언어 모델을 실행하고 OpenAI 및 Anthropic 호환 API를 제공합니다. 브라우저에서 요청을 확인하고, GPU 없이 앱 연동을 시험하고, 특정 토큰의 생성 확률을 조절할 수 있습니다.
+
+**현재 개발 초기 단계입니다.** [Strata](https://github.com/Niko1221/Strata)에서 출발한 [Basalt](https://github.com/jesdga95/basalt)를 포크했습니다. 이름은 현무암질 용암이 식으면서 생기는 육각형 주상절리에서 따왔습니다. 호환성을 위해 실행 파일 이름은 `basalt`, 모델 파일 확장자는 `.basalt`로 유지합니다. Hexa의 변경 사항을 사용하려면 이 저장소의 소스를 빌드하세요.
+
+## GPU 없이 API부터 확인하기
+
+[uv](https://docs.astral.sh/uv/)와 Python 3.12 이상을 사용합니다. 모의 서버는 미리 준비한 응답을 반환하므로 모델 파일을 내려받기 전에 앱 연동을 시험할 수 있습니다.
+
+```sh
+git clone https://github.com/ailab-kr/hexa.git
+cd hexa
+uv sync --locked
+uv run --locked python -m serve.server --mock-engine --host 127.0.0.1 --port 8080
+```
+
+[콘솔](http://127.0.0.1:8080/)이나 [요청 모니터](http://127.0.0.1:8080/api-monitor)를 엽니다. 서버를 실행해 둔 채 다른 터미널에서 아래 예시를 `hello.py`로 저장하고 `uv run --locked python hello.py`를 실행하세요.
+
+```python
+import json
+from urllib.request import Request, urlopen
+
+base = "http://127.0.0.1:8080/v1"
+with urlopen(f"{base}/models", timeout=10) as response:
+    model = json.load(response)["data"][0]["id"]
+
+body = {"model": model, "input": "한국어로 짧게 인사해 주세요.", "max_output_tokens": 256}
+request = Request(f"{base}/responses", json.dumps(body).encode(),
+                  {"Content-Type": "application/json"})
+with urlopen(request, timeout=120) as response:
+    result = json.load(response)
+
+print(result["status"])
+for item in result["output"]:
+    for part in item.get("content") or []:
+        if part["type"] == "output_text":
+            print(part["text"])
+```
+
+모의 서버가 정상적으로 응답하면 `completed`와 예시 문구가 출력됩니다. 실제 모델을 불러온 뒤 같은 요청을 보내면 한국어로 짧은 인사를 요청합니다. 모델이 여러 개라면 목록의 첫 항목 대신 사용할 모델 ID를 지정하세요.
+
+## GPU에서 모델 실행하기
+
+| 구분 | 필요 사항 |
+| --- | --- |
+| 하드웨어 | Linux 또는 Windows x64의 NVIDIA Blackwell GPU(sm_120), 또는 지원되는 [Arm64 장비](docs/arm64.md)(sm_121) |
+| 빌드 | 릴리스 프리셋용 CMake 3.30 이상, CUDA 툴킷과 C++ 컴파일러. [빌드 요건](docs/building.md)과 [지원 플랫폼](docs/platforms.md) 참조 |
+| 모델 | 호환되는 [모델 파일](docs/models/index.md)과 충분한 GPU 및 시스템 메모리. 모델 가중치에는 개별 라이선스 적용 |
+
+Ctrl+C로 모의 서버를 종료하세요. 저장소 최상위 폴더에서 아래 명령을 실행합니다. `./models/model.basalt`를 내려받은 파일 경로로 바꾸세요. [Qwen4 모델 안내](docs/models/qwen4-35b-a3b.md)에서 다운로드 예시를 볼 수 있습니다.
+
+```sh
+cmake --workflow --preset release
+bin/basalt doctor
+bin/basalt serve --model ./models/model.basalt --host 127.0.0.1 --port 8080
+```
+
+Windows에서는 마지막 두 명령의 실행 파일을 `.\bin\basalt.exe`로 지정하세요. 모델을 불러오지 못하면 [서버 시작 및 상태 확인](docs/running.md)을 참고하세요. 예시에서는 로컬 컴퓨터에서만 접속할 수 있습니다.
+
+## Hexa의 변경 사항
+
+Hexa는 `POST /v1/responses`에서 요청마다 토큰 가중치를 지정하는 기능을 추가했습니다. Strata 서버에서 사용하던 토큰 목록을 재사용할 수 있습니다. 다음 두 표현은 토큰 ID 57에 같은 가중치를 적용합니다.
+
+| JSON 필드 | 형식 |
+| --- | --- |
+| `"logit_bias": {"57": -3}` | 토큰 ID를 키로 사용하는 객체 |
+| `"logit_bias": [[57, -3]]` | 정수 ID와 숫자 가중치를 쌍으로 나열한 배열 |
+
+토큰 ID는 토크나이저에 따라 달라집니다. 가중치는 −100부터 100 사이의 유한한 숫자여야 합니다. 잘못된 쌍, 배열에서 중복된 ID, 지원하지 않는 슬롯 설정은 스트리밍 전에 HTTP 400으로 거절합니다. 모의 서버에서는 요청 처리 과정을 확인할 수 있습니다. 실제 토큰 선택이 어떻게 달라지는지 확인하려면 모델이 필요합니다.
+
+한국어 응답에 다른 문자가 섞이면 요청에 `"script_filter": "auto"`를 추가해 보세요. 설정 파일에서는 `script-filter`를 사용합니다. `ban-cjk`는 한글도 억제하므로 한국어 작업에서는 피하세요. 문자 혼입과 과제 정답률은 각각 측정합니다. [샘플링 설정](docs/configuration/index.md)과 [배치 처리](docs/architecture/batching.md)에서 자세한 내용을 확인할 수 있습니다.
+
+## 테스트와 기여
+
+아래 명령으로 GPU 없이 API와 콘솔의 핵심 동작을 확인합니다.
+
+```sh
+uv run --locked python -m unittest serve.tests.test_logit_bias serve.tests.test_responses serve.tests.test_live_usage.WebApp
+```
+
+전체 서버 테스트는 `uv sync --locked --group test` 이후 `uv run --locked --group test python -m pytest serve/tests -q`로 실행합니다. 네이티브 엔진 변경에는 [빌드 안내](docs/building.md)의 추가 검사가 필요합니다.
+
+풀 리퀘스트를 열기 전에 [기여 안내](CONTRIBUTING.md)를 읽고 최소 재현 예시, 기대 결과, 실제 결과, 회귀 테스트를 함께 제출하세요. 성능을 비교할 때는 GPU, 모델, KV 형식, 입력 길이, 출력 길이, 샘플링 설정을 기록하세요. 공유할 예시에서 비공개 입력과 인증 정보를 제거하세요.
+
+## 라이선스와 기여자
+
+Hexa는 [MIT 라이선스](LICENSE)로 배포합니다. 원본 프로젝트와 모델 출처는 [기여자 및 출처](ACKNOWLEDGMENTS.md), 외부 구성 요소의 라이선스는 [제3자 고지](THIRD_PARTY_LICENSES)에서 확인할 수 있습니다.

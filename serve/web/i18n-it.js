@@ -210,7 +210,7 @@ window.BASALT_LOCALES.it = {
   "static.main.openLogsTitle": "Apri i log (L)",
   "static.main.pricingAndTotals": "Prezzi e totali",
   "static.main.supportBasalt": "Sostieni Basalt",
-  "static.monitor.basaltRequests": "Richieste di Magma",
+  "static.monitor.basaltRequests": "Richieste di Hexa",
   "static.monitor.requests": "Richieste",
   "static.monitor.clearAll": "Cancella tutto",
   "topbar.chat": "Chat",

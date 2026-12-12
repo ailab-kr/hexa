@@ -210,7 +210,7 @@ window.BASALT_LOCALES.en = {
   "static.main.openLogsTitle": "Open the logs (L)",
   "static.main.pricingAndTotals": "Pricing and totals",
   "static.main.supportBasalt": "Support Basalt",
-  "static.monitor.basaltRequests": "Magma requests",
+  "static.monitor.basaltRequests": "Hexa requests",
   "static.monitor.requests": "Requests",
   "static.monitor.clearAll": "Clear all",
   "topbar.chat": "Chat",
