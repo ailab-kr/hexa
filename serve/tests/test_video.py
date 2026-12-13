@@ -189,13 +189,14 @@ class Refusals(unittest.TestCase):
 
 FAKE = r'''
 import sys
+from pathlib import Path
 print("INFO engine=fake context=4096", flush=True)
 print("VIDEO on FFmpeg 8 (libavformat 62.3.100) from /lib/libavformat.so.62", flush=True)
 print("READY 4096 stop", flush=True)
 for raw in sys.stdin:
     if raw.startswith("ENCV "):
         w = raw.split()
-        if "bad" in w[1]:
+        if Path(w[1]).name == "bad.mp4":
             print("ENC ERR FFmpeg cannot open the video: Invalid data found when processing input", flush=True)
         else:
             open(w[2], "wb").write(b"rows")
@@ -207,7 +208,7 @@ for raw in sys.stdin:
 
 class EngineVideo(unittest.TestCase):
     def test_the_start_line_and_the_reply(self):
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(prefix="bad-parent-") as d:
             script, log = Path(d) / "fake_engine.py", Path(d) / "engine.log"
             script.write_text(FAKE, encoding="utf-8")
             real = subprocess.Popen
