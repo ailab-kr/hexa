@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "models": [
+    {
+      "alias": "qwen4",
+      "model": "model.basalt",
+      "kv": "int8",
+      "max-context": 8192,
+      "drafter": "dflash2"
+    }
+  ],
+  "engine": {
+    "max-running": 1,
+    "reproducible": true,
+    "adapt-swaps": 0,
+    "peer-adapt-swaps": 0,
+    "prefill-cpu-share": 0
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8080
+  }
+}

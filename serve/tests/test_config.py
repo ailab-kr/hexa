@@ -84,6 +84,17 @@ def engine_parser_flags() -> dict:
 
 
 class ConfigFile(unittest.TestCase):
+    def test_qwen4_replay_example(self):
+        path = ROOT / "docs/configuration/qwen4-replay.json"
+        (a, _, words, cli), = model_settings(build_parser(), ["--config", str(path)])
+        self.assertEqual(a.max_running, 1)
+        self.assertEqual(a.alias, "qwen4")
+        self.assertFalse(cli)
+        self.assertIn("--reproducible", words)
+        self.assertNotIn("--diag-fixed-experts", words)
+        for flag in ("--adapt-swaps", "--peer-adapt-swaps", "--prefill-cpu-share"):
+            self.assertEqual(words[words.index(flag) + 1], "0")
+
     def test_line_comments_in_the_config(self):
         alias = 'https://example.test/a"//b\\'
         entry = json.dumps({"model": "m.basalt", "alias": alias})

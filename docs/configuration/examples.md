@@ -2,6 +2,10 @@
 
 Start with `bin/basalt serve --config basalt_config.json`. Model paths are relative to the file. Settings: [configuration](index.md).
 
+## Repeatable Qwen4 evaluations
+
+The [single-slot example](qwen4-replay.json) queues callers while keeping GPU experts available. See the [replay guide](../replay.md) for setup, scoring and concurrency trade-offs.
+
 ## One GPU (32 GB) and RAM
 
 ```json
