@@ -36,6 +36,13 @@ if(NOT WIN32)
   set_tests_properties(mapped_file_large_test PROPERTIES TIMEOUT 60)
 endif()
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+  add_executable(pread_retry_test tests/platform/pread_retry_test.cpp)
+  target_link_libraries(pread_retry_test PRIVATE platform)
+  target_link_options(pread_retry_test PRIVATE "LINKER:--wrap=pread" "LINKER:--wrap=pread64")
+  basalt_cpu_test(NAME pread_retry_test COMMAND pread_retry_test)
+endif()
+
 # the platform seams below the engine: thread placement and topology, the compiler helpers, large host regions, the
 # piped child, the system questions, the dynamic loader and the file writes and directory calls (CPU only, both platforms).
 foreach(_t cpu_test compiler_test region_test process_pipe_test system_test file_write_test)

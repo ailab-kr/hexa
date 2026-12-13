@@ -494,12 +494,20 @@ uint64_t disk_free_bytes(const std::string& path) {
 
 bool pread_all(int fd, void* dst, uint64_t n, uint64_t off) {
     uint8_t* p = (uint8_t*) dst;
+    size_t limit = 1u << 30;
     while (n > 0) {
-        const int64_t got = pread(fd, p, (size_t) (n < (1ull << 30) ? n : (1ull << 30)), off);
+        const size_t bytes = n < limit ? (size_t) n : limit;
+        const int64_t got = pread(fd, p, bytes, off);
         if (got <= 0) {
 #if !defined(_WIN32)
             // A signal can interrupt a read before it has transferred anything; that one is restarted.
             if (got < 0 && errno == EINTR) continue;
+            // A shared filesystem may need a contiguous allocation for the read response.
+            // Retry the same offset with a smaller request, including after partial progress.
+            if (got < 0 && errno == ENOMEM && bytes > 2048) {
+                limit = bytes > 16384 ? 16384 : bytes > 4096 ? 4096 : 2048;
+                continue;
+            }
 #endif
             return false;
         }
