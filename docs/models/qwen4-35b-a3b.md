@@ -95,6 +95,43 @@ increased the count to 5,973. With reasoning off this changed 13 answers and
 flipped two pass/fail decisions while leaving the same total. Low effort still
 passed all 48. These observations do not establish a general placement policy.
 
+### Greedy decoding cross-check
+
+A separate diagnostic used only the 96 prompt ID lists. Each side picked its
+own next token. A pass required the exact canonical digits and the end token
+within three picks. This is a narrow check for one- and two-digit integer
+answers. It is stricter than trimming whitespace in the API evaluation.
+
+| Task | BF16 greedy / 48 | Native NVFP4 greedy / 48 | Both correct | Both missed |
+| --- | ---: | ---: | ---: | ---: |
+| Slice | 10 | 11 | 8 | 35 |
+| Direct indices | 47 | 46 | 46 | 1 |
+
+At index 6, BF16 returned 23 in all four languages. Native NVFP4 returned 23 in
+Korean, English and Japanese and 31 in Spanish. Both returned 24 with direct
+indices in every language. One BF16 slice output and one native direct-index
+output did not end within the cap. Both count as failures. Only 96 prompts
+from 12 lists were tested. Do not interpret these differences as a general
+ranking of engines.
+
+For the native check use the same launch settings without `--ppl-out` and send
+`GEN 3 seed=97 <comma-separated prompt IDs>` per case. Collect the raw `T`
+tokens through `DONE`. In the BF16 check, batch all 96 prompts in fixture order
+with token 0 as right padding to width 96. For each of three steps run the
+whole prefix with `use_cache=False`, apply the output head at each last real
+position and append its argmax unless that sequence has ended. This also tests
+whether changing batch geometry affects comparisons. Preserve the exact
+dimensions and record the decoding path when measuring small score differences.
+
+**Reference sensitivity.** Replacing the answer suffix with zeros while keeping
+the BF16 teacher-forced batch width (95) and output-head positions fixed changed
+10 of the 96 first-token choices. Both checks use the same real prompt prefixes.
+An ideal causal calculation would agree. The test does not identify which
+implementation detail caused the discrepancy. The BF16 path scores are useful
+diagnostics but are unsuitable as a strict numerical acceptance gate. Prefer the
+prompt-only greedy comparison for the behavioral conclusion and use Python
+itself as the answer oracle.
+
 ### Reproduce the token comparison
 
 From a source checkout, use a local unmodified Qwen4-35B-A3B BF16 checkpoint with
