@@ -5,6 +5,7 @@ from collections import Counter
 
 from serve.tests.test_semantic import CONTROLS, FACTS, evaluate
 from tools.judge_audit import CASES, audit, metrics
+from tools.evaluate_judge import assess
 
 
 class AuditTests(unittest.TestCase):
@@ -24,6 +25,35 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(metrics(rows), dict(total=5, exact=0, positives=2, negatives=3,
                                              true_accept=0, true_reject=1, false_accept=1, false_reject=1,
                                              invalid=1, unstable=1))
+
+    def test_batch_isolation(self):
+        oracle = {text: (key, label) for key, text, label in CONTROLS}
+        oracle.update({text: (key, label) for key, cases in CASES.items() for _, label, text in cases})
+        batches = []
+
+        def generate(prompts):
+            batches.append(len(prompts))
+            replies = []
+            for prompt in prompts:
+                fields = json.loads(prompt)
+                key, label = oracle[fields["answer"]]
+                replies.append(label[FACTS[key].index(fields["criterion"])])
+            return replies
+
+        # Identical text in both phases must still get a fresh prediction.
+        answers = {key: cases[0][2] for key, cases in CASES.items()}
+        parallel = assess(answers, generate, 17)
+        self.assertEqual(batches, [17] * 8 + [8, 16])
+        self.assertEqual(parallel, assess(answers, generate, 1))
+        self.assertEqual(parallel["status"], "pass")
+        answers["ko"] = CASES["ko"][2][2]
+        self.assertEqual(assess(answers, generate, 8)["status"], "missing_facts")
+        answers["ko"] = "unrecognized"
+        oracle[answers["ko"]] = ("ko", "xx")
+        self.assertEqual(assess(answers, generate, 8)["status"], "inconclusive")
+        self.assertEqual(assess({}, lambda prompts: ["1"] * len(prompts), 8)["grades"], {})
+        with self.assertRaises(ValueError):
+            assess(answers, lambda prompts: [], 8)
 
     def test_perfect_controls_cannot_hide_one_false_accept(self):
         oracle = {text: (key, label) for key, text, label in CONTROLS}

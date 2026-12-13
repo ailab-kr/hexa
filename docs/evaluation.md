@@ -116,6 +116,33 @@ A completed offline review exits with 0 for full credit, 1 for missing facts or 
 uncalibrated or inconclusive. Always verify that a new report was written. A calibrated
 model can still be wrong. Inspect disagreements manually.
 
+The default is one prompt at a time. To experiment with throughput, add `--batch-size 8` to the
+offline command and choose a fresh report file. Calibration and candidate answers are
+always in separate batches. Batch size and left padding can change numerical results.
+Compare the per-case labels and abstentions against a serial run before trusting a new
+batch size. Use identical hardware, checkpoints, rubric digests and answer digests.
+Keep the failed attempts in the comparison.
+
+### How the judge itself performed
+
+These paired diagnostics used local BF16 Qwen3.5 instruction checkpoints, Transformers
+5.27.0 and PyTorch 2.11.0+cu128, greedy decoding, eager attention and serial requests.
+The 9B trial used CPU offload with a 13 GiB GPU budget. The first row applies the
+previous scoring rules from `c22767fe` to the same new audit cases.
+
+| Judge and rubric | Exact pair / 32 | False full credit / 24 negatives | Order disagreements / 32 | Stable full credit / 8 positives |
+| --- | ---: | ---: | ---: | ---: |
+| 4B, original | 20 | 3 | 9 | 8 |
+| 4B, explicit evidence | 23 | 0 | 7 | 7 |
+| 9B, explicit evidence | 20 | 0 | 8 | 5 |
+
+For example, the original 4B judge gave full credit to a cache explanation that mentioned
+fast access without explaining reuse. The stricter rubric requires evidence for both.
+The 4B revision also abstained on one valid paraphrase. None of the three configurations
+qualified for automatic acceptance. Zero observed false acceptances in this small set
+does not establish reliability. This set informed rubric development, so validate future
+changes on fresh independently labelled examples before claiming a general improvement.
+
 ## Concurrent streaming retrieval
 
 Run these against the same loaded server. Every tenth request uses 400 rows. The rest use five.

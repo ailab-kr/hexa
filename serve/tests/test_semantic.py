@@ -43,13 +43,19 @@ INSTRUCTION = (
 )
 
 
+def questions(key, answer):
+    for criterion in FACTS[key]:
+        data = {"criterion": criterion, "answer": answer}
+        yield json.dumps(data, ensure_ascii=False)
+        yield json.dumps(dict(reversed(data.items())), ensure_ascii=False)
+
+
 def grade(key, answer, ask):
     votes = []
-    for criterion in FACTS[key]:
-        # Vary field order to catch positional bias. Score one fact at a time.
-        data = {"criterion": criterion, "answer": answer}
-        first = ask(json.dumps(data, ensure_ascii=False))
-        second = ask(json.dumps(dict(reversed(data.items())), ensure_ascii=False))
+    prompts = questions(key, answer)
+    for forward, reverse in zip(prompts, prompts, strict=True):
+        first = ask(forward)
+        second = ask(reverse)
         if first not in ("0", "1") or second not in ("0", "1"):
             return "invalid"
         if first != second:
@@ -58,12 +64,12 @@ def grade(key, answer, ask):
     return "".join(votes)
 
 
-def evaluate(answers, ask):
+def evaluate(answers, ask, *, candidate_ask=None):
     controls = [grade(key, text, ask) for key, text, _ in CONTROLS]
     valid = controls == [expected for _, _, expected in CONTROLS]
     review = audit(lambda key, text: grade(key, text, ask))
     calibrated = valid and review["passed"]
-    grades = {key: grade(key, answers[key], ask) for key in FACTS} if calibrated else {}
+    grades = {key: grade(key, answers[key], candidate_ask or ask) for key in FACTS} if calibrated else {}
     if not calibrated:
         status = "uncalibrated"
     elif any(value in ("unstable", "invalid") for value in grades.values()):
