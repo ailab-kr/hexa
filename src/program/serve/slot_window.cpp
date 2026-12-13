@@ -189,18 +189,7 @@ bool Runtime::slot_window_accept(int b, SlotWin& w) {
         std::vector<float> g_comb;
         const std::vector<float>* g_bias_ptr = &sl.bias;
         const bool script_bias_on = sl.script_guard.on && script_vocab;
-        if (script_bias_on) {
-            if (sl.bias.empty()) {
-                g_sb = script_vocab->bias(sl.script_guard.banned_mask, sl.script_guard.hard_ban);
-                g_bias_ptr = g_sb.get();
-            } else {
-                script_vocab->combined_bias(sl.bias, sl.script_guard.banned_mask, sl.script_guard.hard_ban, g_comb);
-                g_bias_ptr = &g_comb;
-            }
-        }
-        const float* redraw_bias = (script_bias_on && g_bias_ptr->size() == (size_t) n_vocab)
-                                       ? g_bias_ptr->data()
-                                       : nullptr;
+        const float* redraw_bias = nullptr;
         const basalt::kernels::SamplerParams& sp = slot_sampling[(size_t) b];
         const bool cont_ok = w.tree_acc < 0 && (!w.d.drawn_drafts || sp.greedy || sp.temperature <= 0.0f);
         int scan_from = 0;
@@ -219,6 +208,17 @@ bool Runtime::slot_window_accept(int b, SlotWin& w) {
             const int miss = sl.guard->scan(out_.data(), scan_rows, scan_from, first_scan);
             first_scan = false;
             if (miss < 0) break;
+            // Most windows already satisfy the grammar. Prepare a full vocabulary bias only on a redraw.
+            if (script_bias_on && g_bias_ptr == &sl.bias) {
+                if (sl.bias.empty()) {
+                    g_sb = script_vocab->bias(sl.script_guard.banned_mask, sl.script_guard.hard_ban);
+                    g_bias_ptr = g_sb.get();
+                } else {
+                    script_vocab->combined_bias(sl.bias, sl.script_guard.banned_mask, sl.script_guard.hard_ban, g_comb);
+                    g_bias_ptr = &g_comb;
+                }
+                if (g_bias_ptr->size() == (size_t) n_vocab) redraw_bias = g_bias_ptr->data();
+            }
             int32_t y = -1;
             std::string why;
             const basalt::program::grammar::Redraw verdict = sl.guard->redraw(

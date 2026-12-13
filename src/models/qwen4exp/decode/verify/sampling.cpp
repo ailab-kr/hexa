@@ -14,6 +14,7 @@
 #include "basalt/models/qwen4exp/kernels/q80_vhead.hpp"
 #include "basalt/kernels/logprobs.hpp"
 #include "basalt/kernels/sampler.hpp"
+#include <cstring>
 #include <exception>
 #include <string>
 #include <vector>
@@ -132,8 +133,13 @@ bool Verifier::resample_row(int t, int64_t pos0, const uint32_t* allow_mask, siz
             return false;
         }
     }
-    if (bias != nullptr) {
-        const size_t bytes = (size_t) n_vocab_ * sizeof(float);
+    // A request can reuse or mutate its host buffer. Compare the bytes, never the pointer.
+    const size_t bias_bytes = (size_t) n_vocab_ * sizeof(float);
+    const bool upload = bias && (row_bias_shadow_.size() != (size_t) n_vocab_ ||
+                                std::memcmp(row_bias_shadow_.data(), bias, bias_bytes) != 0);
+    if (upload) {
+        row_bias_shadow_.clear();  // on any failure the next request must upload again
+        const size_t bytes = bias_bytes;
         if ((!row_bias_device_ && cudaMalloc((void**) &row_bias_device_, bytes) != cudaSuccess) ||
             cudaMemcpyAsync(row_bias_device_, bias, bytes, cudaMemcpyHostToDevice, cs_) != cudaSuccess) {
             err = "resample_row: the bias upload failed";
@@ -161,6 +167,7 @@ bool Verifier::resample_row(int t, int64_t pos0, const uint32_t* allow_mask, siz
     basalt::kernels::sample_tokens(head_logits_ + (size_t) t * (size_t) n_vocab_, 1, (int) n_vocab_, hist, hist_n, sp,
                   m_out_, cs_);
     if (cudaStreamSynchronize(cs_) != cudaSuccess) { err = "resample_row: the sampling failed"; return false; }
+    if (upload) row_bias_shadow_.assign(bias, bias + n_vocab_);
     token = ((volatile int32_t*) h_out_)[0];
     return true;
 }
