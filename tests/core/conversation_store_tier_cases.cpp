@@ -16,6 +16,7 @@ void write_within_a_write(const std::string& dir, uint64_t id) {
     CHECK(st.open(dir, id, 1ull << 30, err));
     CHECK(!st.writing_here());
     int asked = 0;
+    bool interrupted = false, refused = false;
     bool inner = true, here = false, elsewhere = true;
     CHECK(st.write(source(x), err, [&] {
         if (asked++ > 0) return;
@@ -24,10 +25,29 @@ void write_within_a_write(const std::string& dir, uint64_t id) {
         inner = st.write(source(y), e);
         CHECK(e == "conversation store: a write is in progress on this thread");
         std::thread([&] { elsewhere = st.writing_here(); }).join();
+        // A second writer waits on the lock held by the outer write. Its progress
+        // callback fails before it can acquire the lock and publish anything.
+        std::thread([&] {
+            std::string why;
+            const bool ok = st.write(source(y), why, [&] {
+                interrupted = true;
+                throw std::bad_alloc();
+            });
+            refused = !ok && why == "conversation store: allocation failed";
+        }).join();
     }));
     CHECK(asked > 0 && here && !inner && !elsewhere && !st.writing_here());
     CHECK(st.holds(x.live.ids, x.live.imgs, x.cvec) && !st.holds(y.live.ids, y.live.imgs, y.cvec));
     CHECK(st.write(source(y), err) && st.stats().files == 2);
+    CHECK(interrupted && refused);
+    CHECK(st.put(SavedConversation(y), 1ull << 30));
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (st.queued_bytes() && std::chrono::steady_clock::now() < until)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    CHECK(st.queued_bytes() == 0);
+    if (st.queued_bytes()) return;
+    st.flush();
+    CHECK(st.stats().files == 2);
     remove_dir(dir);
 }
 

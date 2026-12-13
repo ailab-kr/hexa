@@ -248,8 +248,19 @@ bool ConversationStore::write(const ConversationSource& src, std::string& error,
         ++direct_waiting_;
     }
     std::unique_lock<std::timed_mutex> wl(write_mu_, std::defer_lock);
-    while (!wl.try_lock_for(std::chrono::seconds(1)))
-        if (progress) progress();
+    try {
+        while (!wl.try_lock_for(std::chrono::seconds(1)))
+            if (progress) progress();
+    } catch (...) {
+        // A failed wait has no End guard yet. Leaving this writer counted
+        // would block every queued write, even after the active writer exits.
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            --direct_waiting_;
+        }
+        cv_.notify_all();
+        throw;
+    }
     uint64_t revision = 0;
     {
         std::lock_guard<std::mutex> lk(mu_);
