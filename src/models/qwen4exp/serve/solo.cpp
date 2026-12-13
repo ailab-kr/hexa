@@ -198,11 +198,20 @@ Result Engine::solo_window(int b, const basalt::model::DecodeRequest& r) {
                 solo_early_err_ = df_on ? "dflash2: the early commit failed" : "dmtp: the early commit failed";
         });
     }
+    // Single-slot windows do not advance the batch reporting counter. Start
+    // the host interval here so prompt reads and idle time between requests
+    // are not charged to verifier entry (including the first clock sample).
+    const bool profile_solo = o.batch == 1 && basalt::core::diagnostics().profile;
+    if (profile_solo) basalt::core::decode_gaps().hlast = Clock::now();
     const bool ran = ver.run(r.n_tokens, r.tokens, r.pos, win_pool_fn, win_pool_user, solo_out, e);
     ver.set_taps_hook(nullptr);
     if (!ran || drive.d.failed) {
         if (drive.d.failed && drive.d.fail) e = drive.d.fail;
         return {Status::Error, e};
+    }
+    if (profile_solo && ver.windows % 128 == 0) {
+        const std::string report = ver.profile_report();
+        if (!report.empty()) basalt::log::raw("basalt solo GPU stages (ms/window):%s\n", report.c_str());
     }
     if (loan_return_.state.active()) ++loan_return_.windows;
     if (!solo_early_err_.empty()) return {Status::Error, solo_early_err_};

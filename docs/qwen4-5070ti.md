@@ -290,6 +290,15 @@ Wall time fell from 45.24 to 44.91 seconds across both starts.
 One control also exceeded 480. Compare paired runs on the same inputs
 when evaluating the change.
 
+### Profiling one slot
+
+With `max-running` set to 1 and `profile` enabled, the solo verifier logs
+GPU stages every 128 windows. Host `run entry` starts immediately before
+verification and excludes idle time and prompt reads. Enable `wait-stats`
+for a separate CPU wait stage. Otherwise the combine kernel can wait for
+the CPU itself and `waitCPU` understates that cost. Profiling changes kernel
+scheduling. Disable both options for speed comparisons.
+
 ### Short independent requests
 
 Use [short](configuration/qwen4-35b-5070ti-short.json) for a sequence of
