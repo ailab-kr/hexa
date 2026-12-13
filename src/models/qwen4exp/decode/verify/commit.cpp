@@ -1,5 +1,7 @@
 #include "common.hpp"
 #include "expert_plan.hpp"
+#include "basalt/log.hpp"
+#include "basalt/models/qwen4exp/shape.hpp"
 #include "basalt/models/qwen4exp/decode/verify.hpp"
 #include "basalt/core/diag.hpp"
 #include "basalt/core/on_device.hpp"
@@ -52,13 +54,26 @@ basalt::kernels::GdnCommitLayers Verifier::commit_gdn_args() const {
     return ga;
 }
 
+void Verifier::set_solo_dflash2_commit() {
+    using namespace basalt::models::qwen4exp;
+    // Replay all GDN layers alongside the draft so the next window need not schedule them.
+    // A one-row window that wrote every layer in place can then skip the commit graph.
+    eager_gdn_ = false;
+    if (fin_blocks_ != 70 || max_t_ != 8 || shape_index() != kA3bShape) return;
+    int major = 0;
+    const int device = device_ >= 0 ? device_ : 0;
+    if (cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, device) != cudaSuccess || major != 12) return;
+    eager_gdn_ = true;
+    basalt::log::info("basalt verify", "solo DFlash2: eager GDN commit");
+}
+
 bool Verifier::finisher_on() const {
     return g_commit_async && next_ == nullptr && lb_ == 0 && le_ >= g_->n_layers && commit_ctl_ != nullptr &&
            fin_blocks_ > 0;
 }
 
 bool Verifier::lazy_on() const {
-    return finisher_on() && !prof_on_ && tail_on() && gs_nk0_ == 0 && lz_s_ != nullptr;
+    return !eager_gdn_ && finisher_on() && !prof_on_ && tail_on() && gs_nk0_ == 0 && lz_s_ != nullptr;
 }
 
 bool Verifier::settle_commit(std::string& err) {
