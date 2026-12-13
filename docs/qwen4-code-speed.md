@@ -32,6 +32,14 @@ across both runs. On 72 separate math, field and Python checks both scored 72/72
 The original took 20.59 and 20.07 seconds, fast took 12.02 and 11.96 seconds.
 These small paired workloads share task templates. They do not establish general coding accuracy.
 
+In a separate four-start comparison, we left reasoning unset for both presets.
+The general preset (alias `qwen4`) took 15.82 and 15.67 seconds. Fast coding
+(`qwen4-code`) took 7.91 and 7.80 seconds. Each scored 48/48 twice.
+This 50.1% reduction includes a change in output length (1,517 versus 1,294 generated
+tokens per run). Use the matched low runs above to isolate expert placement.
+To repeat, use the same warmup and run order below with `--effort default` and
+the corresponding alias, measuring just one slice pass per server.
+
 ## Reproduce the measurement
 
 Run one server at a time. Copy the original coding configuration beside the model too.
