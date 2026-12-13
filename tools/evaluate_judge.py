@@ -12,12 +12,16 @@ def main():
     parser.add_argument("--checkpoint", required=True, type=Path)
     parser.add_argument("--answers", required=True, type=Path)
     parser.add_argument("--report", required=True, type=Path)
+    parser.add_argument("--gpu-gib", type=int, help="limit GPU weight placement and offload remaining layers to CPU")
     args = parser.parse_args()
+    if args.gpu_gib is not None and args.gpu_gib < 1:
+        parser.error("GPU memory budget must be positive")
     if args.report.exists():
         parser.error("choose a new report file")
     raw = args.answers.read_bytes()
     answers = json.loads(raw)
-    if not isinstance(answers, dict) or not all(isinstance(answers.get(k), str) and answers[k].strip() for k in FACTS):
+    if (not isinstance(answers, dict) or set(answers) != set(FACTS)
+            or not all(isinstance(v, str) and v.strip() for v in answers.values())):
         parser.error("expected a nonempty answer for each replay language")
     if not args.checkpoint.is_dir():
         parser.error("checkpoint must be a local directory")
@@ -26,8 +30,14 @@ def main():
     import transformers
 
     tokenizer = transformers.AutoTokenizer.from_pretrained(args.checkpoint, local_files_only=True)
+    placement = {"device_map": "cuda:0"}
+    if args.gpu_gib:
+        from accelerate.utils import get_max_memory
+        memory = get_max_memory()
+        placement = {"device_map": "auto", "max_memory": {0: min(memory[0], args.gpu_gib << 30),
+                                                            "cpu": memory["cpu"]}}
     model = transformers.AutoModelForCausalLM.from_pretrained(
-        args.checkpoint, local_files_only=True, dtype=torch.bfloat16, device_map="cuda:0",
+        args.checkpoint, local_files_only=True, dtype=torch.bfloat16, **placement,
         attn_implementation="eager").eval()
 
     @torch.inference_mode()
@@ -40,10 +50,10 @@ def main():
 
     report = evaluate(answers, ask)
     report.update(checkpoint=args.checkpoint.name, answers_sha256=hashlib.sha256(raw).hexdigest(),
-                  torch=torch.__version__, transformers=transformers.__version__)
+                  gpu_gib=args.gpu_gib, torch=torch.__version__, transformers=transformers.__version__)
     args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
-    print(json.dumps(report))
-    return int(not report["calibrated"] or any(v != "11" for v in report["grades"].values()))
+    print(json.dumps(dict(status=report["status"], audit=report["audit"]["total"], grades=report["grades"])))
+    return {"pass": 0, "missing_facts": 1, "uncalibrated": 2, "inconclusive": 2}[report["status"]]
 
 
 if __name__ == "__main__":

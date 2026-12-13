@@ -76,13 +76,27 @@ The judge must support the sampling and reasoning fields used by the
 [review test](../serve/tests/test_semantic.py). Do not share a GPU with a loaded judge
 during timing unless both experiments use the same arrangement.
 
-Each answer has two factual criteria. The judge scores each separately with the JSON fields
-in both orders. Four controls cover both facts, each partial answer and neither fact.
-A wrong control, invalid digit or disagreement prevents a clean pass. A failed calibration
-suppresses candidate scores. Inspect `judge.json` and `judge.log` manually. The review is
-advisory and cannot override an exact failure. No claim about general fluency or factual
-accuracy follows from these four examples. A model evaluating itself only exercises the
-pipeline. Offline CI runs the grading tests and an end-to-end local stub without weights.
+Each explanation has two factual criteria. Both JSON field orders must yield the same
+single digit for each criterion. The judge receives only the evidence and scoring rule.
+The four original controls are followed by a [32-case audit](../tools/judge_audit.py).
+Every language has two examples of each target label (`00`, `01`, `10`, `11`). Cases include
+paraphrases, omissions, explicit negations, contradictions and instructions embedded in text.
+
+Inspect `audit.total`, `audit.languages` and `audit.rows` in `judge.json`. Exact agreement
+requires both bits to match. A false acceptance gives full credit to a partial or wrong answer.
+A false rejection denies full credit to a complete answer. Unstable or invalid votes are
+abstentions. They remain in the total and never count as correct. A wrong partial label
+can correctly reject full credit while still failing exact agreement.
+
+This small diagnostic suite requires perfect agreement before grading candidates.
+Failure produces `uncalibrated` with empty grades. Candidate disagreement after calibration
+produces `inconclusive`. Keep the rubric digest with the report. Compare judges on identical
+cases and distinguish a new rubric from an improvement in the generator. These hand-labelled
+examples cover four topics. They do not estimate real-world accuracy or general fluency.
+
+Review is advisory by default. Check `judge_status` separately from `passed` in the runner
+summary. Add `--require-judge` with both endpoint flags to make a calibrated review mandatory.
+No review can override a failed exact check. Use a separate model for semantic review.
 
 ## Grade on a single GPU
 
@@ -96,8 +110,11 @@ python -m tools.evaluate_judge --checkpoint /models/Qwen3.5-4B --answers runs/fu
 
 Use a local BF16-compatible checkpoint with a chat template and support for disabling thinking.
 The adapter reads only local files, scores greedily, and records the input digest and library versions.
-Keep the checkpoint revision alongside the report. A nonzero exit means the review failed or was
-inconclusive. A calibrated model can still be wrong. Manually inspect disagreements.
+Keep the checkpoint revision alongside the report. Use `--gpu-gib 13` for a 13 GiB GPU
+weight budget with CPU offload if the model exceeds available VRAM. This can be slow.
+A completed offline review exits with 0 for full credit, 1 for missing facts or 2 when
+uncalibrated or inconclusive. Always verify that a new report was written. A calibrated
+model can still be wrong. Inspect disagreements manually.
 
 ## Concurrent streaming retrieval
 

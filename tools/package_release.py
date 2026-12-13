@@ -23,7 +23,7 @@ from pathlib import Path
 EXECUTABLES = ("basalt", "basalt-bench", "basalt-vision")
 TOOLS = ("tools/tokenizer.py", "tools/model_file.py", "tools/migrations/config_v1_to_v2.py")
 TOOLS += ("tools/evaluate_load.py", "tools/evaluate_replay.py", "tools/merge_expert_profiles.py",
-          "tools/evaluate_judge.py", "serve/tests/__init__.py", "serve/tests/test_replay.py",
+          "tools/judge_audit.py", "tools/evaluate_judge.py", "serve/tests/__init__.py", "serve/tests/test_replay.py",
           "serve/tests/test_multilingual.py", "serve/tests/test_semantic.py")
 FILES = ("CONTRIBUTING.md", "README.ko.md", "pyproject.toml", "uv.lock",
          "LICENSE", "THIRD_PARTY_LICENSES", "README.md", "data/flags.toml")

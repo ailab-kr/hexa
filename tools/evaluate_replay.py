@@ -66,7 +66,10 @@ def run(args):
     if args.judge_model:
         check("semantic", "judge", HEXA_JUDGE_MODEL=args.judge_model, HEXA_JUDGE_PORT=str(args.judge_port),
               HEXA_JUDGE_ANSWERS=str(root / "answers.json"), HEXA_JUDGE_REPORT=str(root / "judge.json"))
-        summary["advisory_judge"] = status.pop("judge")
+        if not args.require_judge:
+            summary["advisory_judge"] = status.pop("judge")
+        path = root / "judge.json"
+        summary["judge_status"] = json.loads(path.read_text(encoding="utf8"))["status"] if path.exists() else "error"
     summary["passed"] = all(status.values())
     (root / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary))
@@ -85,11 +88,14 @@ def main():
     parser.add_argument("--reference", type=Path, help="first candidate output directory")
     parser.add_argument("--max-elapsed-ratio", type=float, default=1.10)
     parser.add_argument("--save-answers", action="store_true", help="save answers.json for offline grading")
+    parser.add_argument("--require-judge", action="store_true", help="require a calibrated, passing semantic review")
     parser.add_argument("--judge-model")
     parser.add_argument("--judge-port", type=int)
     args = parser.parse_args()
     if args.profile == "service" and (not args.baseline or args.quick):
         parser.error("service requires a full run with --baseline")
+    if args.require_judge and not args.judge_model:
+        parser.error("--require-judge needs --judge-model and --judge-port")
     if bool(args.judge_model) != bool(args.judge_port):
         parser.error("supply both judge model and port")
     if not 0 < args.max_elapsed_ratio < float("inf"):

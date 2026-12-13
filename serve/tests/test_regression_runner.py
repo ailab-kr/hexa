@@ -30,7 +30,7 @@ class Regression(unittest.TestCase):
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                text = expected[body["input"]]
+                text = "1" if body["model"] == "biased" else expected[body["input"]]
                 data = {"status": "completed", "timings": {"predicted_n": 10, "predicted_ms": 50},
                         "output": [{"type": "message", "content": [{"type": "output_text", "text": text}]}]}
                 self.send_response(200)
@@ -76,6 +76,12 @@ class Regression(unittest.TestCase):
                 self.assertTrue(result["checks"]["replay"])
                 self.assertFalse(result["checks"]["concurrent_throughput"])
                 self.assertFalse(result["passed"])
+                judge = ("--quick", "--judge-model", "biased", "--judge-port", str(server.server_port))
+                advisory = check("advisory", *judge)
+                self.assertTrue(advisory["passed"])
+                self.assertFalse(advisory["advisory_judge"])
+                self.assertEqual(advisory["judge_status"], "uncalibrated")
+                self.assertFalse(check("required", *judge, "--require-judge")["passed"])
                 expected[replay.CASES[-1][1]] = "wrong"
                 self.assertFalse(check("bad", "--quick")["passed"])
             finally:
