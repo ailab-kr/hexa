@@ -192,6 +192,37 @@ void ScriptVocab::combined_bias(const std::vector<float>& req_bias, uint16_t ban
     }
 }
 
+bool parse_script_filter(std::string_view value, CommonOptions::ScriptFilter& mode, uint16_t& extra) {
+    using Filter = CommonOptions::ScriptFilter;
+    extra = 0;
+    if (value == "off" || value == "ban-cjk") {
+        mode = value == "off" ? Filter::off : Filter::ban_cjk;
+        return true;
+    }
+    if (value.substr(0, 4) != "auto") return false;
+    mode = Filter::auto_mode;
+    value.remove_prefix(4);
+    while (!value.empty()) {
+        if (value.front() != '+') return false;
+        value.remove_prefix(1);
+        const auto name = value.substr(0, value.find('+'));
+        uint16_t bit = 0;
+        if (name == "cjk") bit = kScriptCJK;
+        else if (name == "hangul") bit = kScriptHangul;
+        else if (name == "kana") bit = kScriptKana;
+        else if (name == "cyrillic") bit = kScriptCyrillic;
+        else if (name == "thai") bit = kScriptThai;
+        else if (name == "arabic") bit = kScriptArabic;
+        else if (name == "hebrew") bit = kScriptHebrew;
+        else if (name == "devanagari") bit = kScriptDevanagari;
+        else return false;
+        if (extra & bit) return false;
+        extra |= bit;
+        value.remove_prefix(name.size());
+    }
+    return true;
+}
+
 void ScriptGuard::begin(CommonOptions::ScriptFilter mode, const ScriptVocab* sv, const int64_t* prompt, size_t n_prompt,
                         uint16_t extra_allowed) {
     on = false;

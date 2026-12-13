@@ -275,6 +275,20 @@ void test_vocab_and_guard() {
               (g.banned_mask & kScriptCJK) != 0,
           "unlocking one script in a multi-token window continues scanning remaining tokens");
 
+    CommonOptions::ScriptFilter mode{};
+    uint16_t extra = 0;
+    check(parse_script_filter("auto+hangul+cjk", mode, extra), "explicit output scripts");
+    g.begin(mode, &sv, de_prompt, 2, extra);
+    check((g.banned_mask & (kScriptCJK | kScriptHangul)) == 0 && (g.banned_mask & kScriptKana),
+          "only requested scripts unlocked");
+    check(parse_script_filter("auto+kana", mode, extra), "kana allowed");
+    g.begin(mode, &sv, de_prompt, 2, extra);
+    check((g.banned_mask & (kScriptCJK | kScriptKana)) == 0 && (g.banned_mask & kScriptHangul),
+          "kana includes kanji without leaking previous allow list");
+    check(parse_script_filter("auto", mode, extra) && extra == 0, "request reset");
+    for (auto bad : {"auto+", "auto++kana", "off+cjk", "ban-cjk+cjk", "auto+cjk+cjk", "auto+other"})
+        check(!parse_script_filter(bad, mode, extra), "invalid script selection");
+
     // extra_allowed (e.g. system turn) unlocks that script; Greek math is not in kAllGuardedScripts
     g.begin(CommonOptions::ScriptFilter::auto_mode, &sv, de_prompt, 2, kScriptCyrillic);
     check((g.banned_mask & kScriptCyrillic) == 0 && (g.banned_mask & kScriptGreek) == 0,

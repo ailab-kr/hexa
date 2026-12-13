@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from serve import ROOT, flag_table
+from serve.api.script_filter import script_filter_key
 from serve.engine.image_source import parse_url_host
 from serve.engine.vision import VIDEO_MAX_TOKENS, VISION_MODES, VISION_USAGE, vision_mode
 from serve.util.config_json import load_config_json
@@ -521,9 +522,7 @@ def checked_sampling(req: dict) -> None:
     rd = req.get("relaxed_drafting")
     if rd is not None and rd is not False and not (_num(rd) and 0 <= rd <= 1):
         raise ValueError(f"relaxed_drafting: expected false or a number 0..1, not {rd!r}")
-    sf_mode = req.get("script_filter")
-    if sf_mode is not None and sf_mode not in ("off", "auto", "ban-cjk"):
-        raise ValueError(f"script_filter: expected 'off', 'auto', or 'ban-cjk', not {sf_mode!r}")
+    script_filter_key(req.get("script_filter"))
     m = req.get("mirostat")
     if m is not None and _num(m) and m > 0:
         raise ValueError("mirostat: not supported (its state spans the reply, which the speculative windows "

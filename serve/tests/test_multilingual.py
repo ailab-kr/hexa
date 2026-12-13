@@ -63,6 +63,17 @@ def answer(result):
     return unicodedata.normalize("NFC", text.strip())
 
 
+def target_mode(key):
+    # Only prompts that explicitly name an output script or language absent from their input.
+    if key in ("en-ko", "tr-ko", "tr-ko-month"):
+        return "auto+hangul"
+    if key in ("en-ja", "tr-ja", "tr-ja-month"):
+        return "auto+cjk"
+    if key == "tr-ru":
+        return "auto+cyrillic"
+    return "auto"
+
+
 def unexpected_scripts(actual, expected):
     """Flag extra writing systems in these probes. Shared scripts do not identify a language."""
     def scripts(text):
@@ -105,6 +116,12 @@ class Scoring(unittest.TestCase):
             compare_runs(a, a)
         with self.assertRaises(ValueError):
             compare_runs(a, dict(b, suite="other"))
+
+    def test_target_mode(self):
+        self.assertEqual(target_mode("en-ko"), "auto+hangul")
+        self.assertEqual(target_mode("tr-ja-month"), "auto+cjk")
+        self.assertEqual(target_mode("tr-ru"), "auto+cyrillic")
+        self.assertEqual(target_mode("mixed"), "auto")
 
     def test_pairs(self):
         for off, auto, expected in (
@@ -207,19 +224,25 @@ class Live(unittest.TestCase):
                 "Follow any explicit formatting or target language requirement."
             )
         suite = hashlib.sha256(json.dumps([cases, options], sort_keys=True).encode()).hexdigest()
+        targeted = os.getenv("HEXA_TEST_TARGETED") == "1"
+        if targeted:
+            settings = [(key, target_mode(key)) for key, _, _ in cases]
+            suite = hashlib.sha256(json.dumps([suite, settings]).encode()).hexdigest()
         rows = {}
         for key, prompt, expected in cases:
             rows[key] = {}
             for mode in modes:
-                actual, issue = probe(port, dict(options, input=prompt, script_filter=mode))
+                setting = target_mode(key) if targeted and mode == "auto" else mode
+                actual, issue = probe(port, dict(options, input=prompt, script_filter=setting))
                 if issue:
                     row = {"grade": "error", "issue": issue}
                 else:
                     row = {"grade": classify(key, actual, expected),
                            "extra_scripts": unexpected_scripts(actual, expected),
                            "sha256": hashlib.sha256(actual.encode()).hexdigest()}
+                row["script_filter"] = setting
                 rows[key][mode] = row
-                print(json.dumps([key, mode, actual, row["grade"]]), flush=True)
+                print(json.dumps([key, setting, actual, row["grade"]]), flush=True)
         report = dict(suite=suite, order=modes, rows=rows, pairs=summarize(rows))
         reference = os.getenv("HEXA_TEST_REFERENCE")
         if path:

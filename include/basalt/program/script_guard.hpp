@@ -37,6 +37,9 @@ inline constexpr uint16_t kAllGuardedScripts =
     kScriptCJK | kScriptHangul | kScriptKana | kScriptCyrillic | kScriptThai | kScriptArabic |
     kScriptHebrew | kScriptDevanagari;   // kScriptGreek excluded from default auto-ban to avoid math/formula false positives
 
+/// Request-level auto+script overrides. Only explicitly selected scripts are unlocked.
+bool parse_script_filter(std::string_view value, CommonOptions::ScriptFilter& mode, uint16_t& extra);
+
 /// Returns the ScriptMask bits present in UTF-8 `text`.
 uint16_t classify_utf8_scripts(std::string_view text);
 

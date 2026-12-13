@@ -63,6 +63,21 @@ languages or detect every script. It never changes the grade.
 
 The live test returns a failure for any non-exact answer. Offline CI tests the scorer and request handling. The 12 one-word choices, one mixed-script ID and two cross-script requests are diagnostics. They cannot estimate fluency or rank language quality. A script may be absent from the prompt and still be required in the answer. Keep the filter configurable.
 
+## Allow an explicit output script
+
+On a matching Hexa server and native build, send `"script_filter": "auto+hangul"`
+for a Hangul response to an English prompt. Use `auto+cjk` for Han characters,
+`auto+kana` for Japanese including kanji, or combine names such as `auto+hangul+cjk`.
+The remaining supported names are `cyrillic`, `arabic`, `hebrew`, `thai` and `devanagari`.
+These are per-request additions to the scripts already permitted by auto. They do not
+force translation or infer the desired language. The server-wide modes are unchanged.
+Only allow scripts requested by the caller. Older native builds reject the new syntax.
+
+Set `HEXA_TEST_TARGETED=1` to compare off with this policy. In the report the auto
+column keeps its name and each row records its actual `script_filter`. The probes
+map explicit prompt requirements to scripts before inference. No generated answer
+or reference string is consulted.
+
 ## Check the native script filter
 
 After building the CPU test target, run `ctest --test-dir <build-dir> -R "^script_guard_test$" --output-on-failure`.
