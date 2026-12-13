@@ -338,6 +338,17 @@ count as visible answers. Both starts returned all 48 correct answers.
 | A2 | 129.0 / 140.7 | 133.4 / 144.6 |
 | B2 | 117.9 / 132.3 | 122.6 / 136.4 |
 
+In a second check we reversed the streaming test order (A then B). The
+same 48 responses passed each time. First visible text fell from 130.2 to
+118.4 ms at the median and from 139.2 to 130.2 ms at p95. Completion fell
+from 134.6 to 123.0 ms at the median and from 144.1 to 135.0 ms at p95.
+
+Before those streams, each server ran the 168 questions at offsets 2200,
+2212 and 2224 with automatic expert placement. Both passed 168/168 with
+4,233 tokens. Wall time fell from 22.432 to 20.602 seconds. Decode rates
+were 491.48 and 493.63 tokens/s respectively. The consistent improvement
+across these tests was in response latency.
+
 ### Optional batch preset for four independent requests
 
 Copy [the batch JSON](configuration/qwen4-35b-5070ti-batch.json) beside the NVFP4 pack
