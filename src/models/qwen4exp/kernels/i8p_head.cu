@@ -124,7 +124,7 @@ __global__ void __launch_bounds__(NT) i8p_rows_kernel(const uint8_t* __restrict_
         const int row0 = blockIdx.x * WPB + warp, stride = gridDim.x * WPB;
         // the weights are constant: the first row before the wait (a listed row's id may be the launch before's output)
         if (ids == nullptr && row0 < n_rows) load_row<true, true>(w + (size_t) row0 * i8p::kRowBytes, lane, cur);
-        pdl_wait();
+        if constexpr (!Seed) pdl_wait();
         if (ids != nullptr && row0 < n_rows)
             load_row<true, false>(w + (size_t) max(ids[row0], 0) * i8p::kRowBytes, lane, cur);
         load_x<NC>(x, sx);
