@@ -62,6 +62,8 @@ On Windows, use `.\bin\basalt.exe` for the last two commands. Check [health and 
 
 ### Qwen4-35B evaluation
 
+See the [RTX 5070 Ti guide](docs/qwen4-5070ti.md) for single-card results and experimental dual-card configurations.
+
 Stop the ordinary server first. Copy [qwen4-35b.json](docs/configuration/qwen4-35b.json) next to
 the model in `models/`. Run from the repository root so the bundled expert ranking resolves.
 The [four-slot preset](docs/models/qwen4-35b-a3b.md#hexa-evaluation) uses an 8,192-token context

@@ -70,6 +70,25 @@ class Profiles(unittest.TestCase):
         for form in ("slice", "indices"):
             self.assertTrue(programs.isdisjoint(c[3].split("\n", 1)[1] for c in fixtures(0, 41, form)))
 
+    def test_5070ti_placement_and_drafter(self):
+        root = ROOT / "docs/configuration"
+        for variant, devices, mode, drafter in (("1x", "0", None, "dflash2"),
+                                                ("2x-peer", "0,1", "peer", "dflash2"),
+                                                ("2x-split", "0,1", "split", "mtp")):
+            with self.subTest(variant=variant):
+                path = root / f"qwen4-35b-5070ti-{variant}.json"
+                (args, _, words, _), = model_settings(build_parser(), ["--config", str(path)])
+                self.assertEqual(args.gpu, devices)
+                self.assertEqual(args.gpu_mode, mode)
+                self.assertEqual(args.max_running, 4)
+                self.assertEqual(args.reasoning_effort, "low")
+                self.assertNotIn("--vram-reserve-mib", words)
+                self.assertIn("--reproducible", words)
+                self.assertEqual(words[words.index("--drafter") + 1], drafter)
+                self.assertEqual(words[words.index("--expert-cache") + 1], "auto")
+                self.assertEqual(words[words.index("--expert-profile") + 1],
+                                 "docs/configuration/qwen4-35b-code.prof")
+
     def test_batch_replay(self):
         path = ROOT / "docs/configuration/qwen4-replay-batch.json"
         (args, _, words, _), = model_settings(build_parser(), ["--config", str(path)])

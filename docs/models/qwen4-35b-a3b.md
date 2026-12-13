@@ -40,6 +40,9 @@ See [evaluation](../evaluation.md) for exact scoring, service thresholds and ind
 See the [GPU optimization log](../qwen4-gpu-log.md) for the RTX 5090 test plan,
 partial-residency experiments and the criteria for adopting a change.
 
+See [one or two RTX 5070 Ti cards](../qwen4-5070ti.md) for the measured single-card preset
+and the two-card peer and split configurations awaiting hardware tests.
+
 ## Python output tasks
 
 For short coding questions try the optional [coding configuration](../configuration/qwen4-35b-code.json).

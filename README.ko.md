@@ -62,6 +62,8 @@ Windows에서는 마지막 두 명령의 실행 파일을 `.\bin\basalt.exe`로 
 
 ### Qwen4-35B 우선 평가
 
+[RTX 5070 Ti 구성 안내](docs/qwen4-5070ti.md)에서 한 장용 실측 결과와 두 장용 실험 설정을 확인하세요.
+
 일반 서버를 종료하고 [qwen4-35b.json](docs/configuration/qwen4-35b.json)을 `models/`의 모델 파일 옆에 복사하세요.
 전문가 순위 파일을 읽을 수 있도록 저장소 최상위 폴더에서 실행합니다.
 [동시 요청 4개용 설정](docs/models/qwen4-35b-a3b.md#hexa-evaluation)은 슬롯당 8,192토큰을 지원하며
