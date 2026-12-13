@@ -132,7 +132,6 @@ bool Engine::start(const std::string& engine_bin, const std::vector<std::string>
 static bool capture_tokens(const std::string& line, std::vector<int32_t>& ids, Done& d) {
     const char* pos = line.data() + (line[0] == 'T' ? 2 : 5);
     const char* end = line.data() + line.size();
-    if (end > pos && end[-1] == '\r') --end;
     const size_t before = ids.size();
     while (pos < end) {
         if (*pos == ' ') { ++pos; continue; }
@@ -298,6 +297,8 @@ bool Engine::read_line(std::string& line) {
         const size_t nl = buf_.find('\n', rpos_);
         if (nl != std::string::npos) {
             line.assign(buf_, rpos_, nl - rpos_);
+            // Normalize CRLF before exact protocol comparisons such as BADM 0 0.
+            while (!line.empty() && line.back() == '\r') line.pop_back();
             rpos_ = nl + 1;
             if (rpos_ > (1u << 20)) { buf_.erase(0, rpos_); rpos_ = 0; }
             return true;

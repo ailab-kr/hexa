@@ -31,7 +31,7 @@ int stand_in(const std::string& mode) {
         for (std::string line; std::getline(std::cin, line);) {
             if (line.rfind("QUIT", 0) == 0) break;
             if (line.rfind("GEN ", 0) == 0) std::cout << "T 0\r\nT 42\nDONE 2 1 1 2 stop 0 0\n";
-            else if (line.rfind("BGEN 0 1 ", 0) == 0) std::cout << "T 3\nBADM 0 0\n";
+            else if (line.rfind("BGEN 0 1 ", 0) == 0) std::cout << "T 3\nBADM 0 0\r\n";
             else if (line.rfind("BGEN 0 2 ", 0) == 0) std::cout << "BT 0 3\nBDONE 0 2 stop 2 0 0 1\n";
             else if (line.rfind("BGEN 0 3 ", 0) == 0) std::cout << "T 3\nBADM 0 1\nBT 0 0 248044\nBDONE 0 3 stop 2 1 1 1\n";
             else std::cout << "BT 0 3 bogus\nBDONE 0 1 stop 2 0 0 1\n";
