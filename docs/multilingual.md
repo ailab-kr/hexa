@@ -4,7 +4,7 @@ Start with one reported failure. Capture the smallest synthetic prompt, expected
 
 ## Run a paired check
 
-Start a real local model using the [quick start](../README.md). Use its exact ID from `GET /v1/models`. The test sends 30 requests to loopback and prints the case, filter setting, output and classification. It expects a local endpoint without authentication.
+Start a real local model using the [quick start](../README.md). Use its exact ID from `GET /v1/models`. By default the test sends 30 requests to loopback and prints the case, filter setting, output and classification. It expects a local endpoint without authentication.
 
 ```sh
 export HEXA_TEST_MODEL='your-model-id'
@@ -16,10 +16,49 @@ In PowerShell, set `$env:HEXA_TEST_MODEL = 'your-model-id'` and `$env:HEXA_TEST_
 
 Each prompt runs with `script_filter` set to both `off` and `auto`, temperature 0, seed 97, reasoning effort `none` and a 32-token output limit. Keep weights, tokenizer, engine revision, hardware, KV format and draft settings fixed. Record all of these when sharing results. Compare settings per case and repeat unstable results.
 
+## Separate prompt and filter effects
+
+Choose a suite, then run it once with the original instructions and once with
+`HEXA_TEST_STRICT=1`. This adds the same system instruction to every request to
+preserve option case and follow the requested output format. It changes the input
+and is intended for short answers only. The grading rules stay fixed.
+
+For a short-answer application, try these fields on a single Responses request.
+Check the result on your own inputs before adopting them. In particular, an
+English prompt may explicitly require output in a script absent from the input.
+
+```json
+{
+  "instructions": "Return only the requested answer, without explanation, punctuation or Markdown. When choosing between options, copy the correct option exactly, preserving case. Follow any explicit formatting or target language requirement.",
+  "script_filter": "off"
+}
+```
+
+| Setting | Requests per run |
+| --- | --- |
+| Default | 15 prompts × two filter modes |
+| `HEXA_TEST_EXTENDED=1` | 24 prompts × two modes, including weekday translations, identifiers and number formats |
+| `HEXA_TEST_TRANSFER=1` | Eight separate prompts × two modes. Takes precedence over extended mode. Keep these aside while tuning. |
+
+Set `HEXA_TEST_REPORT` to a new JSON filename. The file stores normalized answer
+hashes, grades, error categories and per-case filter outcomes. The terminal still
+prints answers. Save a fresh report after a restart using `HEXA_TEST_REVERSE=1`
+and `HEXA_TEST_REFERENCE` pointing to the first file. The comparison requires
+opposite order, matching suite and request settings, and identical normalized
+answers for every case and mode. Two missing answers never count as a match.
+Keep separate references for each system instruction and suite.
+
+Compare `off_only` and `auto_only` cases first. A pair with a failed request is
+`unavailable`. Both modes can be wrong in the same way. Inspect `neither` cases
+even when the hashes are stable. The optional `extra_scripts` field flags letter
+groups absent from the expected answer using a limited set of Unicode name
+prefixes. It cannot identify a language, distinguish Han characters used across
+languages or detect every script. It never changes the grade.
+
 ## Read the results
 
 - **exact** requires a completed response and an exact match after Unicode NFC normalization and trimming outer whitespace.
-- **presentation** identifies differences limited to case folding or one pair of Markdown bold markers on a word. These still fail the exact check. The mixed-script ID always requires an exact match.
+- **presentation** identifies differences limited to case folding or one pair of Markdown bold markers on a word. These still fail the exact check. Identifiers and numeric formatting tasks always require an exact match.
 - **mismatch** needs inspection. Check the selected answer, extra prose, unwanted script changes and missing characters separately. A missing or incomplete response is an error.
 
 The live test returns a failure for any non-exact answer. Offline CI tests the scorer and request handling. The 12 one-word choices, one mixed-script ID and two cross-script requests are diagnostics. They cannot estimate fluency or rank language quality. A script may be absent from the prompt and still be required in the answer. Keep the filter configurable.
