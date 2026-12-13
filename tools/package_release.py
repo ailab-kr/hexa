@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Packs a built tree into the release archive: basalt-<tag>-<platform>.tar.gz (linux-*) or .zip (windows-*).
+"""Packs a built tree into the release archive: <name>-<tag>-<platform>.tar.gz (linux-*) or .zip (windows-*).
 
 Run from a tree that has been built (the executables are in bin/). The archive holds one top-level directory with the
 executables, the server and the Python files it imports, the expert profiles, draft vocabularies and bench fixtures,
@@ -13,6 +13,7 @@ Prints the archive's path.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
 import sys
 import tarfile
@@ -21,7 +22,11 @@ from pathlib import Path
 
 EXECUTABLES = ("basalt", "basalt-bench", "basalt-vision")
 TOOLS = ("tools/tokenizer.py", "tools/model_file.py", "tools/migrations/config_v1_to_v2.py")
-FILES = ("pyproject.toml", "uv.lock", "LICENSE", "THIRD_PARTY_LICENSES", "README.md", "data/flags.toml")
+TOOLS += ("tools/evaluate_load.py", "tools/evaluate_replay.py", "tools/merge_expert_profiles.py",
+          "tools/evaluate_judge.py", "serve/tests/__init__.py", "serve/tests/test_replay.py",
+          "serve/tests/test_multilingual.py", "serve/tests/test_semantic.py")
+FILES = ("CONTRIBUTING.md", "README.ko.md", "pyproject.toml", "uv.lock",
+         "LICENSE", "THIRD_PARTY_LICENSES", "README.md", "data/flags.toml")
 TREES = ("serve", "data/profiles", "data/draft-vocab", "data/bench", "docs")
 SKIP_DIRS = {"__pycache__", "tests", "img", "community", "assets"}   # docs/img, docs/community, docs/assets are web-only
 SKIP_SUFFIXES = (".pyc",)
@@ -61,6 +66,7 @@ def main() -> int:
                     choices=("linux-x64", "linux-arm64", "windows-x64", "windows-arm64"))
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1], help="the built tree")
     ap.add_argument("--out", type=Path, default=Path("dist"))
+    ap.add_argument("--name", choices=("basalt", "hexa"), default="basalt")
     a = ap.parse_args()
     if not re.fullmatch(r"v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?", a.tag):
         sys.exit(f"package_release: tag {a.tag!r} is not of the form v0.3.1")
@@ -69,7 +75,7 @@ def main() -> int:
     if not version or a.tag[1:].split("-")[0] != version.group(1):
         sys.exit(f"package_release: tag {a.tag} does not match the CMakeLists version {version and version.group(1)}")
     windows = a.platform.startswith("windows")
-    top = f"basalt-{a.tag}-{a.platform}"
+    top = f"{a.name}-{a.tag}-{a.platform}"
     a.out.mkdir(parents=True, exist_ok=True)
     path = a.out / (top + (".zip" if windows else ".tar.gz"))
     files = members(a.root.resolve(), windows)
@@ -86,6 +92,10 @@ def main() -> int:
                 info.mode = 0o755 if exe else 0o644
                 with open(src, "rb") as f:
                     t.addfile(info, f)
+    if a.name == "hexa":
+        with path.open("rb") as archive:
+            digest = hashlib.file_digest(archive, "sha256").hexdigest()
+        path.with_name(path.name + ".sha256").write_text(f"{digest}  {path.name}\n", encoding="ascii", newline="\n")
     print(path)
     return 0
 

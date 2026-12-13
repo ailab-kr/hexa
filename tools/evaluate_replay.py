@@ -37,7 +37,7 @@ def run(args):
         replay["HEXA_REPLAY_BASELINE"] = str(args.baseline)
     if args.reference:
         replay["HEXA_REPLAY_REFERENCE"] = str(args.reference / "replay.json")
-    if args.judge_model:
+    if args.judge_model or args.save_answers:
         replay["HEXA_REPLAY_ANSWERS"] = str(root / "answers.json")
     check("replay", "replay", **replay)
     summary = {"profile": args.profile, "checks": status, "quick": args.quick, "speed_checked": bool(args.baseline),
@@ -57,7 +57,11 @@ def run(args):
                         HEXA_TEST_EXTENDED="1", HEXA_TEST_TRANSFER=str(int(label == "transfer")),
                         HEXA_TEST_REPORT=str(root / (label + ".json")))
             if args.reference:
-                opts.update(HEXA_TEST_REVERSE="1", HEXA_TEST_REFERENCE=str(args.reference / (label + ".json")))
+                reference = args.reference / (label + ".json")
+                order = json.loads(reference.read_text(encoding="utf8"))["order"]
+                if order not in (["off", "auto"], ["auto", "off"]):
+                    raise ValueError(f"invalid filter order in {reference}")
+                opts.update(HEXA_TEST_REVERSE=str(int(order[0] == "off")), HEXA_TEST_REFERENCE=str(reference))
             check("multilingual", label, **opts)
     if args.judge_model:
         check("semantic", "judge", HEXA_JUDGE_MODEL=args.judge_model, HEXA_JUDGE_PORT=str(args.judge_port),
@@ -80,6 +84,7 @@ def main():
     parser.add_argument("--baseline", type=Path, help="speed baseline replay.json")
     parser.add_argument("--reference", type=Path, help="first candidate output directory")
     parser.add_argument("--max-elapsed-ratio", type=float, default=1.10)
+    parser.add_argument("--save-answers", action="store_true", help="save answers.json for offline grading")
     parser.add_argument("--judge-model")
     parser.add_argument("--judge-port", type=int)
     args = parser.parse_args()

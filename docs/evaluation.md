@@ -83,3 +83,80 @@ suppresses candidate scores. Inspect `judge.json` and `judge.log` manually. The 
 advisory and cannot override an exact failure. No claim about general fluency or factual
 accuracy follows from these four examples. A model evaluating itself only exercises the
 pipeline. Offline CI runs the grading tests and an end-to-end local stub without weights.
+
+## Grade on a single GPU
+
+Use `--save-answers` on the replay command to keep the first explanations without starting
+a judge. Shut down the server to release VRAM. In a separate CUDA environment with PyTorch,
+Transformers and Accelerate, run the following from the repository or unpacked archive.
+
+```sh
+python -m tools.evaluate_judge --checkpoint /models/Qwen3.5-4B --answers runs/full/answers.json --report judge.json
+```
+
+Use a local BF16-compatible checkpoint with a chat template and support for disabling thinking.
+The adapter reads only local files, scores greedily, and records the input digest and library versions.
+Keep the checkpoint revision alongside the report. A nonzero exit means the review failed or was
+inconclusive. A calibrated model can still be wrong. Manually inspect disagreements.
+
+## Concurrent streaming retrieval
+
+Run these against the same loaded server. Every tenth request uses 400 rows. The rest use five.
+The target rotates between the first, middle and last rows. Each value has eight hexadecimal
+characters. Fixtures are derived from the index and row number, so all three prompts use the
+same underlying data. Use `--offset 120 --requests 300` to reserve a separate set for validation.
+
+```sh
+python -m tools.evaluate_load --port 8080 --model qwen4 --report plain.json
+python -m tools.evaluate_load --port 8080 --model qwen4 --explicit --report explicit.json
+python -m tools.evaluate_load --port 8080 --model qwen4 --example --report example.json
+```
+
+Defaults use four workers, 120 requests, zero temperature, no reasoning, no script filter and
+a 32-token output limit. A pass requires a completed stream and exact text after trimming
+outer whitespace. A key prefix or explanation still fails. Reports include incorrect synthetic
+answers and expected values. Use new output paths. A failure returns a nonzero exit.
+Latency percentiles use nearest ranks. Elapsed times include failures. First-text latency and
+input token counts use completed streams only. Check the observed input lengths for each tokenizer.
+Repeat replay after load with `--reference` to detect output drift. This test covers short
+answers in mixed-length batches. Evaluate long generation and memory growth separately.
+
+### One controlled example
+
+On an RTX 5070 Ti under WSL2, Qwen4-35B-A3B NVFP4, INT8 KV, 8,192 context,
+DFlash2, four workers and a frozen 5,100-expert placement gave the following results.
+The placement used a local calibration profile. The native code was at `747b1d6`.
+The prompt variants ran in separate batches on the same hardware. Wall times include
+prefill and queuing, and can vary with warmup and cache state.
+
+| Prompt | Fixture indices | Short exact | Long exact | Wall time |
+| --- | --- | ---: | ---: | ---: |
+| Plain | 0–119 | 70/108 | 9/12 | 24.8 s |
+| Explicit | 0–119 | 106/108 | 12/12 | 23.1 s |
+| Worked example | 0–119 | 108/108 | 12/12 | 26.9 s |
+| Worked example | 120–419 | 270/270 | 30/30 | 61.3 s |
+
+All 41 plain mismatches contained the expected value with extra text. Explicit prompts
+at indices 76 and 84 reached the output limit twice. With an unrelated example, the 300
+held-out cases had p95 first-text latency of 0.92 s for short prompts and 1.02 s for long
+prompts. These fixtures test format adherence and retrieval on a single synthetic task.
+Keep the plain prompt as a regression check. Use examples where callers need exact fields.
+No global prompt injection or sampling change is required.
+
+## Check a local preview
+
+Build the three executables first. Pass the CMake version and the actual target platform.
+
+```sh
+python tools/package_release.py --name hexa --platform linux-x64 --tag v0.7.3-preview
+cd dist
+sha256sum -c hexa-v0.7.3-preview-linux-x64.tar.gz.sha256
+tar xzf hexa-v0.7.3-preview-linux-x64.tar.gz
+cd hexa-v0.7.3-preview-linux-x64
+uv sync --locked
+uv run --locked python -m unittest serve.tests.test_replay.Scoring serve.tests.test_multilingual.Scoring serve.tests.test_semantic.Scoring
+```
+
+The checksum checks file integrity. Obtain it through a trusted channel. The native command
+remains `bin/basalt`. Install matching NVIDIA libraries separately. Model weights and the
+optional Transformers judge environment are excluded.

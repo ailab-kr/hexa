@@ -51,13 +51,21 @@ class Regression(unittest.TestCase):
                     self.assertEqual(code, int(not summary["passed"]))
                     return summary
 
-                first = check("first")
+                first = check("first", "--save-answers")
+                saved = json.loads((Path(folder) / "first" / "answers.json").read_text(encoding="utf8"))
+                self.assertEqual(set(saved), {"ko", "en", "ja", "es"})
                 self.assertTrue(first["passed"])
                 self.assertEqual(first["workloads"]["concurrent"]["requests"], 16)
                 self.assertEqual(first["workloads"]["concurrent"]["tokens"], 160)
                 base = Path(folder) / "first"
                 self.assertTrue(check("second", "--reference", str(base), "--baseline",
                                       str(base / "replay.json"), "--max-elapsed-ratio", "1000")["passed"])
+                self.assertTrue(check("third", "--reference", str(Path(folder) / "second"))["passed"])
+                for label in ("extended", "transfer"):
+                    def order(name):
+                        return json.loads((Path(folder) / name / f"{label}.json").read_text())["order"]
+                    self.assertEqual(order("first"), order("third"))
+                    self.assertEqual(order("first"), order("second")[::-1])
                 # A passing solo score must not hide a concurrent slowdown.
                 ref = json.loads((base / "replay.json").read_text())
                 ref["workloads"]["concurrent"]["tokens_per_second"] = 1e12
