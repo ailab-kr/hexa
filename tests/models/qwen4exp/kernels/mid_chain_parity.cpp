@@ -276,16 +276,29 @@ static int a3b_bench() {
     return e == cudaSuccess ? 0 : 1;
 }
 
+// A dense INT8 matrix stores the codes of all rows first, then one FP32 scale per row.
+static std::vector<uint8_t> a3b_weights(int type, int rows, int cols, std::mt19937& rng) {
+    if (type != K::kNativeI8Row) return rand_type_host(type, (size_t) rows * (cols / 256), rng);
+    const size_t codes = (size_t) rows * cols;
+    std::vector<uint8_t> w(codes + rows * sizeof(float));
+    for (size_t i = 0; i < codes; ++i) w[i] = (uint8_t) (rng() & 0xff);
+    for (int r = 0; r < rows; ++r) {
+        const float scale = (float) (1 + rng() % 256) / 65536.0f;
+        std::memcpy(w.data() + codes + r * sizeof(float), &scale, sizeof(float));
+    }
+    return w;
+}
+
 // --a3b-parity: the mid chain at Qwen4-35B-A3B's widths against the kernels it replaces (dense_tc_pair, dec_gdn_rec, and the
 // output projection when the chain has it), bit for bit on every output, T = 1..kMidChainMaxT, on the device's grid and on
 // smaller ones: 2 x the value heads and up take the qkv-first split (the rec CTAs stream no z tiles), fewer deal the tiles
 // round-robin, and fewer than the value heads put several heads on a CTA.  Each grid runs twice in a row (both counter
 // sets); the stamping build runs on the device's grid and the smallest, with its points checked to stay in their CTA's
-// record.  Random inputs; Q6_K and Q8_0 projections.
+// record.  Random inputs with Q6_K, Q8_0 and row-scaled INT8 projections.
 static int a3b_parity() {
     namespace Q = basalt::models::qwen4exp;
     Q::active_shape_index_ref() = Q::kA3bShape;
-    const int N = 2048, HV = 32, HK = 16, S = 128, C = 2 * HK * S + HV * S, ZV = HV * S, NQ = C, NZ = ZV, NO = N, NB = N / 256;
+    const int N = 2048, HV = 32, HK = 16, S = 128, C = 2 * HK * S + HV * S, ZV = HV * S, NQ = C, NZ = ZV, NO = N;
     const int TM = K::kMidChainMaxT;
     K::mid_chain_init();
     std::mt19937 rng(29);
@@ -306,11 +319,12 @@ static int a3b_parity() {
     }
     struct L3 { int ty; uint8_t *wq, *wz, *wo; K::DecRecArgs rec; };
     std::vector<L3> ls;
-    for (const int ty : {14, 8}) {
+    for (const int ty : {14, 8, K::kNativeI8Row}) {
         L3 l{};
         l.ty = ty;
-        l.wq = upload(rand_type_host(ty, (size_t) NQ * NB, rng)); l.wz = upload(rand_type_host(ty, (size_t) NZ * NB, rng));
-        l.wo = upload(rand_type_host(ty, (size_t) NO * (ZV / 256), rng));
+        l.wq = upload(a3b_weights(ty, NQ, N, rng));
+        l.wz = upload(a3b_weights(ty, NZ, N, rng));
+        l.wo = upload(a3b_weights(ty, NO, ZV, rng));
         K::DecRecArgs& a = l.rec;
         a.state = upload(randn((size_t) S * HV * S + (size_t) C * 3, 0.1f, rng));
         a.conv_w = upload(randn((size_t) C * 4, 0.5f, rng));
