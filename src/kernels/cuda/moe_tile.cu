@@ -65,6 +65,7 @@ constexpr int kWideGateUp = 256;
 using GateUpMid = xt::TmaCfg<kHidden, 4, 16, 2, false, 512>;
 constexpr int kMidGateUp = 1024;
 using Down = xt::TmaCfg<kFf, 4, 8, 2, false, 256, 4>;
+using DownBulk = xt::TmaCfg<kFf, 4, 8, 1, false, 512>;
 using DownWide = xt::TmaCfg<kFf, 8, 16, 2>;
 constexpr int kWideDown = 1024;
 
@@ -204,6 +205,21 @@ void gate_up_tile(const Experts& e, const TilePlan& p, const float* x, int rows,
 }
 
 namespace {
+bool bulk_down_supported() {
+    static thread_local int cached = -1;
+    static thread_local bool enabled = false;
+    int dev = 0;
+    if (cudaGetDevice(&dev) != cudaSuccess) return false;
+    if (dev != cached) {
+        int major = 0, minor = 0;
+        enabled = cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess &&
+                  cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor, dev) == cudaSuccess &&
+                  major == 12 && minor == 0;
+        cached = dev;
+    }
+    return enabled;
+}
+
 template<class C>
 void down_one(const Experts& e, const TilePlan& p, const uint16_t* h, float* y, cudaStream_t s) {
     auto* kern = xt::down_tma<kFf, C>;
@@ -225,7 +241,8 @@ void down_tile(const Experts& e, const TilePlan& p, const uint16_t* h, float* y,
         check("moe down_tile");
         return;
     }
-    if (p.pairs < kWideDown) down_one<Down>(e, p, h, y, (cudaStream_t) stream);
+    if (p.pairs <= 64 && bulk_down_supported()) down_one<DownBulk>(e, p, h, y, (cudaStream_t) stream);
+    else if (p.pairs < kWideDown) down_one<Down>(e, p, h, y, (cudaStream_t) stream);
     else down_one<DownWide>(e, p, h, y, (cudaStream_t) stream);
     check("moe down_tile");
 }

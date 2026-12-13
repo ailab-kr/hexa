@@ -325,9 +325,8 @@ int main() {
             }
             return gi;
         };
-        // accuracy: 12 rows, against double with the activations rounded to f16 as the kernel reads them
-        {
-            const int n = 12;
+        // accuracy: short and longer windows, against double with the activations rounded to f16 as the kernel reads them
+        for (int n : {12, 8}) {
             const auto gi = choices(n, E);
             std::vector<float> y, hp;
             run(0, n, gi, y, hp);
@@ -357,13 +356,13 @@ int main() {
             report("gate_up_tile", "double, f16 activations", sh, 2e-3, hmax);
             report("down_tile", "double, the kernel's f16 h", sy, 1e-4, ymax);
         }
-        // invariance: row 5 alone, then inside windows of 8, 31, 64 and 128 rows
+        // invariance: row 5 alone, then inside windows of 8, 9, 31, 64 and 128 rows
         int bad_t = 0;
         for (const int spread : {E, 12}) {
             const auto all = choices(RW, spread);
             std::vector<float> y1, h1;
             run(5, 1, std::vector<int32_t>(all.begin() + 5 * K, all.begin() + 6 * K), y1, h1);
-            for (const auto& [t0, n] : {std::pair<int, int>{2, 8}, {0, 31}, {0, 64}, {0, 128}}) {
+            for (const auto& [t0, n] : {std::pair<int, int>{2, 8}, {0, 9}, {0, 31}, {0, 64}, {0, 128}}) {
                 std::vector<float> yy, hh;
                 run(t0, n, std::vector<int32_t>(all.begin() + (size_t) t0 * K, all.begin() + (size_t) (t0 + n) * K), yy, hh);
                 const int row = 5 - t0;

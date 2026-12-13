@@ -157,26 +157,35 @@ __device__ __forceinline__ int produce_item(uint8_t* smem, uint64_t* full, uint6
         bar_wait(empty + s, ph ^ 1u);
         uint8_t* W = smem + s * C::SLOT;
         uint8_t* A = W + C::W_SLOT;
+        constexpr bool bulk = !GU && C::KC == 1 && C::KS == 512 && C::TT == 8 && C::NS == 1;
         if (pw == 0 && lane == 0) {   // the header, released by its own arrival
             int* hd = reinterpret_cast<int*>(A + C::A_SLOT);
             hd[0] = gi; hd[1] = e0; hd[2] = n;
-            bar_arrive(full + s);
+            if constexpr (bulk) {
+                // One contiguous tile. The header arrival also accounts for the pending weight bytes.
+                asm volatile("mbarrier.arrive.expect_tx.shared::cta.b64 _, [%0], %1;" ::
+                             "r"(smem_u32(full + s)), "r"(C::W_SLOT) : "memory");
+                asm volatile("cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes [%0], [%1], %2, [%3];" ::
+                             "r"(smem_u32(W)), "l"(rowbase(0)), "r"(C::W_SLOT), "r"(smem_u32(full + s)) : "memory");
+            } else bar_arrive(full + s);
         }
-        // the weights: 9 16-byte pieces a row, piece id = lane + 32 k over (row, piece)
-        constexpr int WP = C::RS / 16, WN = C::ROWS * WP;
+        if constexpr (!bulk) {
+            // the weights: 9 16-byte pieces a row, piece id = lane + 32 k over (row, piece)
+            constexpr int WP = C::RS / 16, WN = C::ROWS * WP;
 #pragma unroll 4
-        for (int id = lane + 32 * pw; id < WN; id += 32 * C::PW) {
-            const int r = id / WP, pc = id - r * WP;
-            // SM 120: prefetch the rest of the cache line while issuing the
-            // narrow NVFP4 tile's weight copies. Each copy still writes 16 bytes.
+            for (int id = lane + 32 * pw; id < WN; id += 32 * C::PW) {
+                const int r = id / WP, pc = id - r * WP;
+                // SM 120: prefetch the rest of the cache line while issuing the
+                // narrow NVFP4 tile's weight copies. Each copy still writes 16 bytes.
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 1200
-            if constexpr (C::TT == 8 && C::PW == 4) {
-                asm volatile("cp.async.cg.shared.global.L2::128B [%0], [%1], 16;" ::
-                             "r"(smem_u32(W + r * C::RS + 16 * pc)), "l"(rowbase(r) + q * C::RS + 16 * pc) : "memory");
-            } else
+                if constexpr (C::TT == 8 && C::PW == 4) {
+                    asm volatile("cp.async.cg.shared.global.L2::128B [%0], [%1], 16;" ::
+                                 "r"(smem_u32(W + r * C::RS + 16 * pc)), "l"(rowbase(r) + q * C::RS + 16 * pc) : "memory");
+                } else
 #endif
-            {
-                cp_async16(W + r * C::RS + 16 * pc, rowbase(r) + q * C::RS + 16 * pc);
+                {
+                    cp_async16(W + r * C::RS + 16 * pc, rowbase(r) + q * C::RS + 16 * pc);
+                }
             }
         }
         if (q == 0) before_act(gi);
