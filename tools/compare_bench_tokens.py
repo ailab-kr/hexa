@@ -1,0 +1,73 @@
+"""Compare ordered decode IDs from seeded basalt-bench --token-ids -o json runs.
+
+Use identical fixtures, tokenizer, settings and expert placement. The reports identify
+tests by name and repetition, not by prompt contents or where each expert ran.
+This checks output identity only. It does not grade answers or certify speed.
+"""
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+
+def decode_rows(report):
+    seed = report.get("seed")
+    if not isinstance(seed, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", seed) or int(seed) >= 2**64:
+        raise ValueError("expected an explicit --seed in the token report")
+    reps = report["repetitions"]
+    if type(reps) is not int or reps < 1:
+        raise ValueError("invalid repetition count")
+    rows = {}
+    for row in report["results"]:
+        name, rep = row["test"], row["repetition"]
+        if not isinstance(name, str) or not name.startswith("tg ") or not name[3:].strip():
+            raise ValueError("expected decode-only reports (use -t without -p)")
+        if type(rep) is not int or not 1 <= rep <= reps or (name, rep) in rows:
+            raise ValueError("duplicate or invalid repetition")
+        ids = row["token_ids"]
+        if (not isinstance(ids, list) or not ids or type(row["tokens"]) is not int or len(ids) != row["tokens"]
+                or any(type(x) is not int or not 0 <= x < 2**31 for x in ids)):
+            raise ValueError("invalid token IDs or count")
+        if not isinstance(row["finish"], str) or not row["finish"]:
+            raise ValueError("missing finish reason")
+        rows[name, rep] = row
+    if not rows or len(rows) != reps * len({name for name, _ in rows}):
+        raise ValueError("missing decode test or repetition")
+    return rows
+
+
+def compare(reference, candidate):
+    a, b = decode_rows(reference), decode_rows(candidate)
+    if reference["seed"] != candidate["seed"] or list(a) != list(b):
+        raise ValueError("different seed, tests, repetitions or run order")
+    differences = []
+    for (name, rep), row in a.items():
+        other = b[name, rep]
+        x, y = row["token_ids"], other["token_ids"]
+        if x == y and row["finish"] == other["finish"]:
+            continue
+        first = next((i for i, (u, v) in enumerate(zip(x, y)) if u != v), min(len(x), len(y)))
+        differences.append(dict(test=name, repetition=rep, first_token_index=first if x != y else None,
+                                lengths=[len(x), len(y)], finish_changed=row["finish"] != other["finish"]))
+    return dict(passed=not differences, rows=len(a), reference_tokens=sum(r["tokens"] for r in a.values()),
+                differences=differences)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reference", type=Path)
+    parser.add_argument("candidate", type=Path)
+    args = parser.parse_args()
+    try:
+        if args.reference.samefile(args.candidate):
+            raise ValueError("expected two separate runs")
+        result = compare(*(json.loads(path.read_text(encoding="utf-8")) for path in (args.reference, args.candidate)))
+    except (OSError, TypeError, KeyError, AttributeError, ValueError) as exc:
+        parser.error(str(exc))
+    print(json.dumps(result, indent=2))
+    return 0 if result["passed"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

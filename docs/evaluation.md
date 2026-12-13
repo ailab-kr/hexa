@@ -47,6 +47,23 @@ It places decode expert computations on the CPU and can change answers.
 If comparing to a calibrated run, use the same expert profile in both copies. Compare a quick run
 only to another quick run. Missing baselines or references leave their checks unevaluated.
 
+### Locate a change in generated tokens
+
+Run each engine with the same model, tokenizer, fixtures, sampling seed and expert placement.
+Use decode tests alone. Keep the reports private because token IDs can reveal generated text.
+
+```sh
+basalt-bench --engine ./baseline --model model.basalt -t conv,struct,prose --seed 164 --token-ids -o json > before.json
+basalt-bench --engine ./candidate --model model.basalt -t conv,struct,prose --seed 164 --token-ids -o json > after.json
+python -m tools.compare_bench_tokens before.json after.json
+```
+
+The comparison checks every generated ID and finish reason, including repeated runs.
+It exits with 0 on a match, 1 on a change and 2 for invalid or incompatible inputs.
+Each mismatch gives the first differing zero-based token index, or `null` when only
+the finish reason changed. Check the input fixtures and engine logs separately.
+Matching outputs alone cannot establish answer quality or speed.
+
 ## Measure concurrent service
 
 Collect a full baseline with the current runner. The [four-slot replay example](fast-replay.md#test-several-active-slots) is one candidate. Then start the candidate and run:
