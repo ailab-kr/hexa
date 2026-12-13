@@ -53,6 +53,15 @@ CASES = [
     ("ernie55", ["--max-running", "2"], 2, "unknown argument: --max-running"),
     ("-", ["--list-flags"], 2, "unknown argument: --list-flags"),                     # read before the flags, alone
     ("-", ["--max-new"], 2, "--max-new needs a value"),
+    ("qwen4exp", ["--deterministic"], None, "reproducible=true"),                     # a preset of five flags
+    ("qwen4exp", ["--deterministic"], None, "diag_tier_frozen=true"),
+    ("qwen4exp", ["--deterministic"], None, "qwen4exp.diag_fixed_experts=true"),
+    ("qwen4exp", ["--deterministic"], None, "qwen4exp.adapt_swaps=0"),
+    ("qwen4exp", ["--deterministic"], None, "qwen4exp.peer_adapt_swaps=0"),
+    ("qwen4exp", ["--deterministic"], None, "qwen4exp.prefill_cpu_share=0"),
+    ("qwen4exp", ["--adapt-swaps", "8", "--deterministic"], None, "--deterministic: --adapt-swaps 8 set to 0"),   # it wins
+    ("qwen4exp", ["--deterministic", "--prefill-cpu-share", "0.5"], None, "--deterministic: --prefill-cpu-share 0.5 set to 0"),
+    ("gemma4", ["--deterministic"], 2, "unknown argument: --deterministic"),
 ]
 
 
