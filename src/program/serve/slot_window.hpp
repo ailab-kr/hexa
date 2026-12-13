@@ -35,6 +35,7 @@ struct SlotWin {
     int sfx_skip_k = 0;      // and the proposals it held
     bool drafting = false;
     bool solo = true;
+    int forced = 0;         // prompt rows before the first sampled row, committed but never emitted
     bool reading = false;    // the rows are prompt tokens the slot reads (BSlot::pend)
     bool emitted = false;    // the window's tokens are written (slot_window_emit)
     bool confident = false;   // a batch round's window of stated-chance drafts: the rows batch_confident_shares gave it

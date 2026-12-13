@@ -383,6 +383,37 @@ tokens/s on B. The full suite missed 500 both times. Median time to first
 visible text across the two sets of 48 streams was 117.74 ms for A and
 116.96 ms for B. These runs do not establish a perceptible latency gain.
 
+#### Sampling the prompt tail in one pass
+
+For a single greedy Qwen4 DFlash2 request, the last few prompt tokens
+and the row that predicts the first answer can fit in one verifier window.
+The slot commits all rows and emits only the final pick. Checkpoint boundaries,
+active history penalties, grammar constraints and logprob requests keep
+the separate passes. Long generations amortize the saved pass over more tokens.
+
+On the same RTX 5070 Ti, 300 W, driver 621.12, CUDA 13.3, WSL2 and
+short preset, we compared a2065d90 (A) with the folded path (B).
+The engine placed 6,694 expert slots on the GPU for A1 and B1, and 6,695 for B2 and A2. Each start had four
+warmup questions. We screened other candidates between A1 and B1.
+The following runs used the serial 48 + 48 + 72 suite above and
+`tools.compare_serial_decode --beat-tps 500`.
+
+| Run | Generated tokens | Decode ms | Tokens/s | Wall seconds | First visible median ms | Completion median ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A1 | 4258 | 8730.8 | 487.70 | 20.620 | 116.50 | 121.95 |
+| B1 | 4258 | 7855.3 | 542.05 | 19.877 | 113.30 | 118.30 |
+| B2 | 4258 | 7814.9 | 544.86 | 19.877 | 112.12 | 117.50 |
+| A2 | 4258 | 8771.1 | 485.46 | 20.770 | 117.49 | 123.19 |
+
+Across four starts, all 168 timed answers, 72 index answers and 48
+separate streamed answers per start matched. Long outputs scored 6/8
+with the same Spanish code fences. One Japanese long answer had the
+same visible text with a different generated length. These are exact
+answer checks, not a BF16 comparison. We checked the API's token counts
+and times against the native summaries including warmup. An earlier
+screen omitted the time for a token sampled before admission. We discarded
+that result and fixed the accounting in e1e34a4f.
+
 ### Optional batch preset for four independent requests
 
 Copy [the batch JSON](configuration/qwen4-35b-5070ti-batch.json) beside the NVFP4 pack

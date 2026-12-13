@@ -714,7 +714,7 @@ bool Runtime::batch_round() {
             wins[i].solo = group.size() == 1;
             if (!slot_window_accept(act[i], wins[i])) return false;
             kept.push_back(wins[i].kept);
-            if (!wins[i].reading) round_tokens += wins[i].kept;
+            if (!wins[i].reading) round_tokens += wins[i].kept - wins[i].forced;
             // bound drafted tokens to what a slot's share of the batch window can verify next round; a confident round's
             // slots draft the most the rule may take, or, when every slot's least drafts pass the cap, the even share
             // batch_confident_shares leaves each

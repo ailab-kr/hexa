@@ -24,6 +24,19 @@ void Runtime::slot_window_begin(int b, SlotWin& w, int limit) {
     w.reading = !sl.pend.empty();
     if (w.reading) {   // forced rows as the solo request reads them (SessionRequest::read_windows): the anchor and the next ones
         w.T = (int) std::min<int64_t>((int64_t) s.max_window(), (int64_t) sl.pend.size());
+        auto& first = slot_sampling[(size_t) b];
+        // A short tail normally needs a prompt-only pass and a second pass
+        // on its final token. Keep checkpoints and history-dependent sampling
+        // on the separate path. Never cross a session boundary.
+        const int cap = s.window_limit(sl.p);
+        if (bs.size() == 1 && !sl.pend_check && sl.produced == 0 && s.sample_prompt_tail() &&
+            w.T == (int) sl.pend.size() && w.T < std::min(s.max_window(), limit) &&
+            (cap <= 0 || w.T < cap) && sl.p + w.T < slot_context(b) &&
+            first.greedy && first.think_temperature < 0 && sl.lp_top < 0 && !(sl.guard && sl.guard->on()) &&
+            (sl.pen_n == 0 || (first.penalty_repeat == 1.0f && first.penalty_freq == 0.0f && first.penalty_present == 0.0f))) {
+            w.forced = w.T;
+            ++w.T;
+        }
         w.from_sfx = false;
         w.from_grammar = false;
         w.n_neural = 0;
@@ -38,6 +51,10 @@ void Runtime::slot_window_begin(int b, SlotWin& w, int limit) {
         w.d.n_tokens = w.T;
         w.d.pos = sl.p;
         w.d.next_token = &w.out[(size_t) w.T - 1];
+        if (w.forced) {
+            first.counter = (uint64_t) sl.drawn0;
+            w.d.sampling = &first;
+        }
         return;
     }
     const int own_limit = s.window_limit(sl.p);
@@ -150,6 +167,20 @@ bool Runtime::slot_window_finish(int b, SlotWin& w) {
 
 // The window's accepted drafts, grammar, logprobs and tokens; the rows it keeps (w.kept); whether drafts follow (w.want).
 bool Runtime::slot_window_accept(int b, SlotWin& w) {
+    if (w.forced) {
+        // Consume only the prompt prefix here. Pass its final token and the
+        // sole sampled result through the ordinary one-token accept path.
+        BSlot& slot = bs[(size_t) b];
+        slot.ids.insert(slot.ids.end(), w.win.begin(), w.win.begin() + w.forced);
+        if (slot.sfx) for (int32_t tok : slot.pend) slot.sfx->append(tok);
+        slot.p += w.forced;
+        slot.x = w.win[w.forced];
+        slot.pend.clear();
+        w.win[0] = slot.x;
+        w.out[0] = w.out[w.forced];
+        w.T = 1;
+        w.reading = false;
+    }
     if (w.reading) {   // every row stays; the slot's next token is the prompt's next one
         BSlot& sl = bs[(size_t) b];
         const int T = w.T;
@@ -295,7 +326,7 @@ bool Runtime::slot_window_accept(int b, SlotWin& w) {
     }
     if (grammar_dead && fin == nullptr) fin = "error";
     const int emitted = (int) (sl.produced - sent0);
-    w.kept = emitted;
+    w.kept = emitted + w.forced;
     if (w.kept == 0) {
         // Grammar dead-ended on row 0: commit row 0 (the previously emitted token) without emitting the forbidden pick.
         sl.ids.push_back(win_[0]);
@@ -356,7 +387,7 @@ bool Runtime::slot_window_end(int b, SlotWin& w) {
     }
     slot_window_emit(b, w);
     if (auto& timing = sl.decode_timing) {
-        timing->rows += w.T;
+        timing->rows += w.T + w.forced;
         timing->verify_ms += w.win_ms;
         timing->launch_ms += w.parts.launch_ms;
         timing->host_ms += w.parts.host_ms;
@@ -391,7 +422,7 @@ bool Runtime::slot_window_end(int b, SlotWin& w) {
         sl.off0 = gap_offload_ms;
         sl.emit0 = gap_emit_ms;
         sl.gap_armed = true;
-        if (!w.line.empty()) decode_tokens += w.kept;   // an empty line: the grammar's dead end on row 0 sent no token
+        if (!w.line.empty()) decode_tokens += w.kept - w.forced;   // an empty line: the grammar's dead end on row 0 sent no token
     }
     basalt::core::progress_beat();
     if (w.drafting) {
