@@ -1,8 +1,11 @@
 import json
+import tempfile
 import unittest
+from contextlib import nullcontext
+from pathlib import Path
 from unittest.mock import patch
 
-from tools.measure_visible_latency import read_stream
+from tools.measure_visible_latency import main, read_stream
 
 
 def event(kind, **fields):
@@ -25,3 +28,43 @@ class VisibleLatencyTests(unittest.TestCase):
                       [delta, event("completed", response={"status": "incomplete"})]):
             with self.subTest(lines=lines), self.assertRaises(ValueError):
                 read_stream(lines, 0)
+
+    @patch("tools.measure_visible_latency.perf_counter", side_effect=[1.125, 1.25, 1.5])
+    def test_first_reasoning_delta_is_separate_from_visible_answer(self, clock):
+        phases = {}
+        lines = [event("created"), event("reasoning_text.delta", delta=""),
+                 event("reasoning_text.delta", delta="private"), event("output_text.delta", delta=" "),
+                 event("output_text.delta", delta="ok"),
+                 event("completed", response={"status": "completed", "timings": {"prompt_ms": 83, "other": "private"}})]
+        self.assertEqual(read_stream(lines, 1, phases), ("ok", 250, 500))
+        self.assertEqual(phases, {"delta_ms": 125, "kind": "response.reasoning_text.delta", "timings": {"prompt_ms": 83}})
+
+    @patch("tools.measure_visible_latency.perf_counter", side_effect=[1.125, 1.5])
+    def test_first_delta_can_be_visible_without_server_timings(self, clock):
+        phases = {}
+        lines = [event("output_text.delta", delta="ok"), event("completed", response={"status": "completed"})]
+        self.assertEqual(read_stream(lines, 1, phases), ("ok", 125, 500))
+        self.assertEqual(phases, {"delta_ms": 125, "kind": "response.output_text.delta", "timings": {}})
+
+    @patch("tools.measure_visible_latency.perf_counter", side_effect=[1.125, 1.25, 1.5])
+    def test_blank_delta_is_not_a_visible_answer(self, clock):
+        phases = {}
+        lines = [event("output_text.delta", delta=" "), event("output_text.delta", delta="ok"),
+                 event("completed", response={"status": "completed"})]
+        self.assertEqual(read_stream(lines, 1, phases), ("ok", 250, 500))
+        self.assertEqual(phases["delta_ms"], 125)
+
+    @patch("tools.measure_visible_latency.urlopen")
+    @patch("builtins.print")
+    def test_expanded_report_still_fails_on_wrong_answers(self, output, request):
+        lines = [event("output_text.delta", delta="wrong"), event("completed", response={"status": "completed"})]
+        request.side_effect = lambda *a, **kw: nullcontext(lines)
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "result.json"
+            with patch("sys.argv", ["measure", "--port", "8080", "--count", "16", "--phases", "--report", str(report)]):
+                self.assertEqual(main(), 1)
+            data = json.loads(report.read_text())
+        self.assertEqual((data["exact"], data["count"], len(data["rows"])), (0, 192, 192))
+        self.assertEqual(request.call_count, 192)
+        self.assertEqual(data["rows"][-1]["index"], 3215)
+        self.assertTrue(all(r["delta_ms"] == r["first_ms"] <= r["done_ms"] for r in data["rows"]))
