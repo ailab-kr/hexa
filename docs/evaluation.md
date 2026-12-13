@@ -161,7 +161,10 @@ On the separate 16-answer panel, serial 4B with the explicit rules matched 12 pa
 Three were unstable and one of 12 negatives got full credit. The English answer
 compared red and blue scattering without naming the scattering agent. This false
 acceptance did not appear in the 32 development cases with these rules. The
-validation labels and scoring prompt were left unchanged.
+validation labels and scoring prompt were left unchanged. Batch size eight reproduced
+the 4B serial labels on this panel. Serial 9B matched 13/16 with no false full credit,
+but abstained on two complete explanations (Korean and Japanese) and the Japanese
+cooling example. Neither judge qualified.
 
 Batch sensitivity was model dependent. In a separate local run, batch size eight
 reproduced all 32 serial 4B labels and the four controls. Wall time including startup
