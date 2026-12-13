@@ -20,6 +20,34 @@ def run(ms, wall, start=0, misses=()):
 
 
 class SerialDecodeTests(unittest.TestCase):
+    def test_client_times_are_separate_from_engine_time(self):
+        runs = [run(40, wall) for wall in range(10, 14)]
+        for report in runs[0]:
+            for row in report["rows"]:
+                row["request_seconds"] = 0.1
+        for row in runs[0][-1]["rows"][:8]:
+            row["request_seconds"] = 0.2
+        result = compare(runs)["abba"]
+        self.assertEqual(result[0]["request_p95_ms"], 100)
+        self.assertEqual(result[0]["request_max_ms"], 200)
+        self.assertEqual(result[0]["tokens_per_second"], 500)
+        self.assertNotIn("request_p95_ms", result[1])
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            compare(runs[:3] + [run(40, 10)])
+        part = runs[0][0]
+        runs[0][0] = run(40, 10)[0]
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            compare(runs)
+        runs[0][0] = part
+        first = runs[0][0]["rows"][0]
+        for bad in [0.039, True, None, 11]:
+            first["request_seconds"] = bad
+            with self.assertRaises(ValueError):
+                compare(runs)
+        del first["request_seconds"]
+        with self.assertRaisesRegex(ValueError, "request timing"):
+            compare(runs)
+
     def test_control_rebuilds_known_misses_and_rejects_swapped_errors(self):
         miss = [(12054, "code", "ja")]
         runs = [run(40, wall, 12000, miss) for wall in range(10, 14)]

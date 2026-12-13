@@ -89,12 +89,15 @@ class ExactTests(unittest.TestCase):
                 timings.update(next(clocks))
                 return expected[body["input"]], None
 
-            with patch("tools.evaluate_exact.probe", respond):
+            with patch("tools.evaluate_exact.probe", respond), patch(
+                    "tools.evaluate_exact.time.perf_counter", side_effect=[0, 1, 2, 3, 5, 6]):
                 return measure_decode(cases, 8080, {})
 
         report = run(dict(predicted_n=60, predicted_ms=250))
         self.assertEqual(report["decode"]["tokens_per_second"], 200)
         self.assertEqual(report["rows"][1]["predicted_n"], 60)
+        self.assertEqual([row["request_seconds"] for row in report["rows"]], [1, 2])
+        self.assertEqual(report["wall_seconds"], 6)
         for bad in ({}, dict(predicted_n=True, predicted_ms=1), dict(predicted_n=50, predicted_ms=0),
                     dict(predicted_n=50, predicted_ms=float("nan"))):
             report = run(bad)

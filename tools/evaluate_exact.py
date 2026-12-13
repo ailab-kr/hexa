@@ -100,12 +100,14 @@ def measure(cases, ask, workers=None):
 
 
 def measure_decode(cases, port, options):
-    """Serial engine generation time only. Never drop a failed or untimed row."""
+    """Keep client round trips separate from serial engine generation time."""
     clocks = []
 
     def ask(prompt):
         clock = {}
+        start = time.perf_counter()
         reply = probe(port, dict(options, input=prompt), timings=clock)
+        clock["request_seconds"] = time.perf_counter() - start
         clocks.append(clock)
         return reply
 
@@ -116,6 +118,8 @@ def add_decode_times(report, clocks):
     tokens, milliseconds = 0, 0.0
     missing = 0
     for row, clock in zip(report["rows"], clocks, strict=True):
+        if "request_seconds" in clock:
+            row["request_seconds"] = clock["request_seconds"]
         count, ms = clock.get("predicted_n"), clock.get("predicted_ms")
         if (row["error"] or type(count) is not int or count <= 0 or type(ms) not in (int, float)
                 or not math.isfinite(ms) or ms <= 0):
@@ -141,7 +145,7 @@ def request_options(model, effort, limit, strict):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     timing = parser.add_mutually_exclusive_group()
-    timing.add_argument("--decode", action="store_true", help="measure serial generation tokens per engine second")
+    timing.add_argument("--decode", action="store_true", help="measure serial generation tokens per engine second and client round trips")
     timing.add_argument("--workers", type=int, help="measure requests in flight, e.g. 1 or 4")
     parser.add_argument("--port", required=True, type=int)
     parser.add_argument("--model", required=True)

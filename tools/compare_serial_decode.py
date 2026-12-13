@@ -15,6 +15,12 @@ def canonical(data):
     return json.dumps(data, sort_keys=True, allow_nan=False)
 
 
+def report_key(report):
+    # Adding client times to an old report does not constitute another run.
+    rows = [{k: v for k, v in row.items() if k != "request_seconds"} for row in report["rows"]]
+    return canonical(dict(report, rows=rows))
+
+
 def validate(report, offset, count, code_only, *, control=False):
     cases = [c for c in fixtures(offset, count) if not code_only or c[1] == "code"]
     options = request_options("qwen4-code", "low", 1024, True)
@@ -37,6 +43,16 @@ def validate(report, offset, count, code_only, *, control=False):
     clock = expected["decode"]
     if clock["missing"] or clock["milliseconds"] > wall * 1000 + len(cases) * 0.05:
         raise ValueError("invalid serial timing")
+    # Legacy reports only recorded the segment clock. New ones time every serial request.
+    rows = expected["rows"]
+    if any("request_seconds" in row for row in rows):
+        for row in rows:
+            seconds = row.get("request_seconds")
+            if (type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds <= 0
+                    or row["predicted_ms"] > seconds * 1000 + 0.05):
+                raise ValueError("invalid request timing")
+        if math.fsum(r["request_seconds"] for r in rows) > wall + 1e-9:
+            raise ValueError("serial requests exceed wall time")
     if canonical(expected) != canonical(report):
         raise ValueError(f"unexpected answers, settings or timings at offset {offset}")
     return clock["tokens"], clock["milliseconds"], wall
@@ -52,7 +68,7 @@ def compare_controls(runs, offset, *, require_same_lengths=False):
     for run in (a1, b1, b2, a2):
         rows = []
         for report, (start, count, code_only) in zip(run, SEGMENTS, strict=True):
-            key = canonical(report)
+            key = report_key(report)
             if key in seen:
                 raise ValueError("duplicate control report")
             seen.add(key)
@@ -86,16 +102,24 @@ def compare(runs, beat_tps=None, *, require_faster_wall=False, require_same_leng
     for run in (first, second, third, last):
         parts = []
         counts = []
+        durations = []
         for report, segment in zip(run, SEGMENTS, strict=True):
-            key = canonical(report)
+            key = report_key(report)
             if key in seen:
                 raise ValueError("duplicate report")
             seen.add(key)
             parts.append(validate(report, *segment))
             counts.extend(row["predicted_n"] for row in report["rows"])
+            durations.extend(row["request_seconds"] for row in report["rows"] if "request_seconds" in row)
         lengths.append(counts)
         tokens, ms, wall = map(sum, zip(*parts))
         totals.append(dict(tokens=tokens, milliseconds=ms, wall_seconds=wall, tokens_per_second=1000 * tokens / ms))
+        if durations:
+            if len(durations) != len(counts):
+                raise ValueError("incomplete request timings")
+            durations.sort()
+            totals[-1].update(request_p95_ms=1000 * durations[math.ceil(0.95 * len(durations)) - 1],
+                              request_max_ms=1000 * durations[-1])
     pairs = ((0, 1), (3, 2))
     gains = [totals[b]["tokens_per_second"] / totals[a]["tokens_per_second"] - 1 for a, b in pairs]
     result = dict(abba=totals, gain_percent=[100 * g for g in gains], passed=all(g >= 0.10 for g in gains))
