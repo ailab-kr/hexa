@@ -1,8 +1,11 @@
 # Qwen4-35B-A3B on one or two RTX 5070 Ti cards
 
-These optional configurations target the NVFP4 pack and short Python output questions.
-All three serial presets use one slot. The others use four. All use an 8,192-token context, int8 KV, low reasoning and a frozen
-[code ranking](configuration/qwen4-35b-code.prof). Serial mixed uses its own ranking. Keep the rankings under
+These optional configurations target the NVFP4 pack. Serial presets use one slot.
+The others use four. All use INT8 KV and low reasoning. The long-document preset
+allows 393,216 tokens and the others allow 8,192. Serial mixed, short and 384K
+use a [multilingual ranking](configuration/qwen4-35b-serial-mixed.prof).
+The remaining presets use a [code ranking](configuration/qwen4-35b-code.prof).
+Keep the rankings under
 `docs/configuration/` in the working directory. Copy the chosen JSON next to
 `Qwen4-35B-A3B-NVFP4.basalt` in `models/`. Start one server at a time from the repository root.
 
@@ -12,6 +15,7 @@ All three serial presets use one slot. The others use four. All use an 8,192-tok
 | One card, one request | [Serial](#single-request-generation) | More GPU experts and eight CPU workers for sequential generation |
 | One card, mixed prompts | [Serial mixed](#serial-generation-with-cuda-graphs) | One slot with a multilingual expert ranking |
 | One card, short independent requests | [Short](#short-independent-requests) | One slot, skip parking conversations under 256 tokens |
+| One card, long documents | [384K](#long-documents-on-one-card) | DFlash2 with a 16,384-token prompt chunk limit |
 | One card, independent tasks | [Batch](#optional-batch-preset-for-four-independent-requests) | Optimized for four concurrent requests with no conversation reuse |
 | Two cards, try first | [2x peer](configuration/qwen4-35b-5070ti-2x-peer.json) | GPU 0 runs all layers and DFlash2. GPU 1 computes additional experts and can help with long prompt reads |
 | Two cards, alternative | [2x split](configuration/qwen4-35b-5070ti-2x-split.json) | Divides layers and KV across GPUs by available memory and uses MTP because DFlash2 cannot run across a layer split |
@@ -413,6 +417,53 @@ answer checks, not a BF16 comparison. We checked the API's token counts
 and times against the native summaries including warmup. An earlier
 screen omitted the time for a token sampled before admission. We discarded
 that result and fixed the accounting in e1e34a4f.
+
+### Long documents on one card
+
+Use the [384K preset](configuration/qwen4-35b-5070ti-384k.json) for one
+request at a time. Copy it next to the pack and start from the repository root.
+
+```sh
+bin/basalt serve --config models/qwen4-35b-5070ti-384k.json
+```
+
+The 393,216-token limit includes instructions, chat formatting and output.
+The preset uses DFlash2 and INT8 KV. It starts with 6,694 GPU expert slots
+and caps prompt chunks at 16,384 tokens (`--prefill auto:16384`). Smaller
+chunks let the prompt reader borrow fewer expert slots. Check the startup
+log for how many lendable slots also have a copy in RAM. Restoring a
+file-backed slot can be expensive on a shared filesystem.
+
+The initial count must fit at startup. If it does not, set `expert-cache`
+to `"auto"` and recheck quality and timings. A different CPU/GPU expert split
+can change output tokens. KV growth also takes slots during a long read.
+In the first run below the GPU count fell to 4,064 at full KV allocation.
+
+#### Retrieval check
+
+We tested the native engine at 7066f01b in WSL2 with a 16 GiB card and
+about 23 GiB of guest RAM. Each fresh process ran the same 300 short
+requests followed by three independent documents in increasing size.
+We sent token IDs directly with greedy decoding and checked that the engine
+read every input token with zero reuse. Each document mixed English, Korean,
+Japanese and Chinese inspection records. The answer had to contain exactly
+three four-digit codes in order, from 5%, 50% and 95% of the input.
+The output budget was 256 tokens.
+
+| Input tokens | First token, run 1 | First token, run 2 |
+| ---: | ---: | ---: |
+| 130,560 | 8.21 s | 8.15 s |
+| 261,632 | 17.07 s | 17.11 s |
+| 392,704 | 26.31 s | 26.35 s |
+
+Times include sending the IDs and stop at the first generated token, which
+may be reasoning. They exclude server startup, tokenization and HTTP.
+Both starts retrieved all nine codes. All 303 output sequences matched
+across starts. The first 300 also matched the 8K reference token for token.
+The short mixed suite is a subset of the 300 requests. It scored 168/168
+on each start at 574.78 and 570.57 decode tokens/s. Those rates apply to short inputs.
+This small retrieval test does not measure general long-document reasoning
+or sustained serving under load.
 
 ### Optional batch preset for four independent requests
 
