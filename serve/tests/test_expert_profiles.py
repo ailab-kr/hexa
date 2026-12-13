@@ -36,6 +36,12 @@ class Profiles(unittest.TestCase):
         with self.assertRaises(ValueError):
             merge([a])
 
+    def test_four_slot_diagnostic(self):
+        path = ROOT / "docs/configuration/qwen4-deterministic.json"
+        (args, _, words, _), = model_settings(build_parser(), ["--config", str(path)])
+        self.assertEqual(args.max_running, 4)
+        self.assertIn("--deterministic", words)
+
     def test_examples(self):
         for name, switch in (("calibrate", "--expert-profile-save"), ("replay-fast", "--expert-profile")):
             path = ROOT / f"docs/configuration/qwen4-{name}.json"
