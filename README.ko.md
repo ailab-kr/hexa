@@ -1,7 +1,6 @@
-<p align="center"><img src="serve/web/mark.svg" width="80" alt=""></p>
-<h1 align="center">Hexa</h1>
+<h1 align="center"><img src="docs/brand/hexa.png" width="100%" alt="Hexa"></h1>
 <p align="center"><strong>다국어 정확성을 우선하는 NVIDIA Blackwell GPU 기반 로컬 추론 엔진</strong></p>
-<p align="center"><a href="README.md">English</a> · <strong>한국어</strong> · <a href="docs/models/index.md">지원 모델</a> · <a href="docs/configuration/index.md">설정</a> · <a href="CONTRIBUTING.md">기여 안내</a></p>
+<p align="center"><a href="README.md">English</a> · <strong>한국어</strong> · <a href="docs/models/index.md">지원 모델</a> · <a href="docs/configuration/index.md">설정</a> · <a href="CONTRIBUTING.md">기여 안내</a> · 로고 <a href="docs/brand/hexa-mark.svg">SVG</a> / <a href="docs/brand/hexa-mark.png">PNG</a></p>
 
 Hexa(헥사)는 사용자 장비에서 언어 모델을 실행하고 OpenAI 및 Anthropic 호환 API를 제공합니다. 브라우저에서 요청을 확인하고, GPU 없이 앱 연동을 시험하고, 특정 토큰의 생성 확률을 조절할 수 있습니다.
 

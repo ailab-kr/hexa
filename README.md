@@ -1,7 +1,6 @@
-<p align="center"><img src="serve/web/mark.svg" width="80" alt=""></p>
-<h1 align="center">Hexa</h1>
+<h1 align="center"><img src="docs/brand/hexa.png" width="100%" alt="Hexa"></h1>
 <p align="center"><strong>Local LLM inference on NVIDIA Blackwell GPUs, with a focus on multilingual accuracy.</strong></p>
-<p align="center"><strong>English</strong> · <a href="README.ko.md">한국어</a> · <a href="docs/models/index.md">Models</a> · <a href="docs/configuration/index.md">Configuration</a> · <a href="CONTRIBUTING.md">Contributing</a></p>
+<p align="center"><strong>English</strong> · <a href="README.ko.md">한국어</a> · <a href="docs/models/index.md">Models</a> · <a href="docs/configuration/index.md">Configuration</a> · <a href="CONTRIBUTING.md">Contributing</a> · Logo <a href="docs/brand/hexa-mark.svg">SVG</a> / <a href="docs/brand/hexa-mark.png">PNG</a></p>
 
 Hexa serves language models on your own hardware through OpenAI-compatible and Anthropic-compatible endpoints. You can inspect requests in a browser, try the API without a GPU, and control how individual tokens are sampled.
 
