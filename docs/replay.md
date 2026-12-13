@@ -2,6 +2,8 @@
 
 Use the [Qwen4 replay config](configuration/qwen4-replay.json) for small evaluations on one GPU with a Qwen4-35B-A3B pack that supports DFlash2. This is an opt-in experiment. It does not change the normal server settings.
 
+See the [local regression runner](evaluation.md) for one-command checks and optional semantic review.
+
 ## Start a local evaluation
 
 Copy the JSON file alongside your model. Set `model` to the pack's filename relative to that copy. Stop any previous server on port 8080. From a [built checkout](building.md), run the following command with the path to your copy.

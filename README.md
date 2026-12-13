@@ -81,6 +81,8 @@ For Korean output, try `"script_filter": "auto"` in the request. The correspondi
 
 For Qwen4 evaluations, try the [single-slot replay configuration](docs/replay.md). It queues concurrent requests. The replay test reports text consistency, exact-answer failures and decode speed separately. [Calibrate expert placement](docs/fast-replay.md) and compare decode speed, total elapsed time and exact answers against a saved baseline.
 
+The [regression runner](docs/evaluation.md) checks speed, multilingual answers and restart stability in one command. For cross-script requests, [explicit output scripts](docs/multilingual.md#allow-an-explicit-output-script) let a caller permit Hangul or kanji while retaining the other automatic filters.
+
 ## Test and contribute
 
 Run the focused API and console checks without a GPU.
