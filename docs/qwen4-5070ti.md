@@ -1,7 +1,7 @@
 # Qwen4-35B-A3B on one or two RTX 5070 Ti cards
 
 These optional configurations target the NVFP4 pack and short Python output questions.
-All use four slots, an 8,192-token context, int8 KV, low reasoning and the same frozen
+The serial preset uses one slot and the others use four. All use an 8,192-token context, int8 KV, low reasoning and the same frozen
 [code ranking](configuration/qwen4-35b-code.prof). Keep the ranking under
 `docs/configuration/` in the working directory. Copy the chosen JSON next to
 `Qwen4-35B-A3B-NVFP4.basalt` in `models/`. Start one server at a time from the repository root.
@@ -9,6 +9,7 @@ All use four slots, an 8,192-token context, int8 KV, low reasoning and the same 
 | Hardware | Configuration | What it does |
 | --- | --- | --- |
 | One card | [1x](configuration/qwen4-35b-5070ti-1x.json) | Runs DFlash2 on GPU 0 with the model's automatic VRAM reserve |
+| One card, one request | [Serial](#single-request-generation) | More GPU experts and eight CPU workers for sequential generation |
 | One card, independent tasks | [Batch](#optional-batch-preset-for-four-independent-requests) | Optimized for four concurrent requests with no conversation reuse |
 | Two cards, try first | [2x peer](configuration/qwen4-35b-5070ti-2x-peer.json) | GPU 0 runs all layers and DFlash2. GPU 1 computes additional experts and can help with long prompt reads |
 | Two cards, alternative | [2x split](configuration/qwen4-35b-5070ti-2x-split.json) | Divides layers and KV across GPUs by available memory and uses MTP because DFlash2 cannot run across a layer split |
@@ -113,7 +114,60 @@ request spends waiting for its response. It does not accelerate a single generat
 Four single starts on the 1x workload above (168 requests each, all exact) took
 24.837 s with unchanged settings, 28.093 s with `prompt-cache=0`, 24.907 s with
 `prefill-cpu-share=0.25` and 24.888 s with `max-running=1`. One slot allowed 6,579 resident
-experts versus 5,952, but did not reduce wall time. Keep the four-slot configuration.
+experts versus 5,952, but did not reduce wall time. Keep four slots for shared use.
+
+### Single-request generation
+
+Copy [the serial JSON](configuration/qwen4-35b-5070ti-serial.json) beside the same
+NVFP4 pack. Start from the repository root.
+
+```sh
+bin/basalt serve --config models/qwen4-35b-5070ti-serial.json
+```
+
+This preset queues additional requests. It sets `max-running=1`,
+`vram-reserve-mib=512` and `pool-workers=8`. Use 1x for concurrent conversations
+or if display applications compete for VRAM. Check free memory and resident
+expert counts at startup. CPU topology and available VRAM affect these results.
+
+We used one RTX 5070 Ti (300 W, driver 621.12) and a Core Ultra 7 270K Plus
+under WSL2. Both configurations ran the same native binary (source
+`fabae35f`), model, code profile, int8 KV and low effort. The 1x server chose
+23 CPU workers. Both servers received **one request at a time**.
+
+Follow the [serial ABBA procedure](evaluation.md#measure-throughput-on-independent-exact-tasks).
+Each row excludes warmup. The generation rate uses summed engine token counts
+and generation times. Wall time includes prompt processing and client overhead.
+
+| Start | Exact | Tokens | Decode seconds | Tokens/s | Wall seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1x A1 | 168/168 | 4294 | 11.2736 | 380.89 | 24.775 |
+| Serial B1 | 168/168 | 4261 | 9.6777 | 440.29 | 23.868 |
+| Serial B2 | 168/168 | 4261 | 9.7013 | 439.22 | 23.854 |
+| 1x A2 | 168/168 | 4294 | 11.1529 | 385.01 | 24.619 |
+
+Generation improved 15.60% and 14.08% in the two orders. Pooled speed rose
+from 382.94 to 439.75 tokens/s (+14.84%). Total wall time fell 3.39%.
+Final answers matched across configurations. Token counts differed, so this
+does not establish identical reasoning or accuracy on arbitrary prompts.
+
+In separate screening runs, one slot with the 512 MiB reserve delivered
+408.11 tokens/s with automatic CPU workers, 433.26 with four and 437.99
+with eight. All three generated 4,261 tokens. The worker setting accounts for
+part of the gain. We did not isolate the cost of individual CPU synchronizations.
+
+Two CUDA experiments stayed out of the preset. Parallel predecessor scoring
+reduced the isolated DFlash2 selector time but did not speed up the full run.
+Reusing the confidence values in that path gave 406.51 tokens/s versus 408.11
+for the existing path. Reducing the NVFP4 gate/up pipeline from four stages
+to two took 86.5 µs versus 85.3 and 85.8 µs at eight rows in the tile check.
+
+After each run we also asked for the comma-separated Python output of
+integers 1 through 100 and 101 through 200 in four languages without the
+strict system instruction. The separate exact scores were 4/8 for 1x
+and 6/8 for serial on both starts. All mismatches were extra Markdown
+fences. The serial preset still added fences on both Spanish questions.
+These eight questions are excluded from the speed comparison.
 
 ### Optional batch preset for four independent requests
 
