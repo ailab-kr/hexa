@@ -13,6 +13,14 @@ int main() {
     using basalt::models::qwen4exp::generate::auto_window_rows;
     constexpr int64_t GiB = 1ll << 30;
     constexpr int64_t MiB = 1ll << 20;
+    using basalt::models::qwen4exp::generate::replay_cache_slots;
+    check(replay_cache_slots(4096, 512, MiB, 192 * MiB) == 3904, "deduct growth once");
+    check(replay_cache_slots(4100, 512, MiB, 192 * MiB) == 3904, "same block after small drift");
+    check(replay_cache_slots(4096, 512, MiB, 192 * MiB + 1) == 3840, "round partial blobs up");
+    check(replay_cache_slots(1024, 960, MiB, GiB) == 960, "prompt loan floor");
+    check(replay_cache_slots(1024, 64, MiB, UINT64_MAX) == 896, "bounded for oversized contexts");
+    check(replay_cache_slots(32, 48, MiB, GiB) == 32, "never grow an undersized cache");
+    check(replay_cache_slots(4100, 512, MiB, 0) == 4100, "no extra growth");
     const auto wb = [](int rows) -> int64_t {
         return (int64_t) std::max(0, rows - basalt::kernels::kVerifySegMaxT) * (6ll << 20);
     };

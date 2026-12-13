@@ -6,6 +6,19 @@
 
 namespace basalt::models::qwen4exp::generate {
 
+/// Give a frozen partial-residency replay room for later allocations. Keep at least
+/// seven eighths of the cache even for very long contexts (KV can still grow elastically).
+/// A block of slots smooths small variations in the free-memory reading between starts.
+inline int64_t replay_cache_slots(int64_t slots, int64_t minimum, int64_t stride, uint64_t extra) {
+    if (slots <= minimum || stride <= 0 || !extra) return slots;
+    const int64_t floor = std::max(minimum, slots - slots / 8);
+    const uint64_t need = (extra - 1) / (uint64_t) stride + 1;
+    if (need >= (uint64_t) (slots - floor)) return floor;
+    const int64_t target = slots - (int64_t) need;
+    constexpr int64_t block = 64;
+    return std::max(floor, target / block * block);
+}
+
 /// Batch window row count for an auto-sized expert cache: every slot's whole draft window when every expert fits beside
 /// it, else the widest step that keeps every expert resident. When experts already spill at the minimum floor, keeps up
 /// to the device-planned MoE tail's row cap (bounded by slots x spec and a small share of available VRAM) so partial-

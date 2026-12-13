@@ -65,6 +65,31 @@ both immediately after load and after restarting, since a repeat in an already
 warm process can miss an initial change. Recheck a sustained workload before
 deploying. This mode does not guarantee identical answers.
 
+### Size the cache automatically
+
+For a new device, try `"expert-cache": "auto"` under `engine` in the four-slot
+example. This setting only chooses how many ranked experts to fit. It still
+uses the profile you supplied. On single-GPU Qwen4 DFlash2 batch replay with
+elastic KV, `reproducible` and `diag-tier-frozen` enabled, a partial cache leaves
+room for these allocations before serving starts:
+
+- Batch graphs beyond the space already set aside and graph headroom.
+- Each slot's remaining KV and state mappings, including slots not yet used.
+- Draft ring buffers for additional active slots.
+
+The startup log reports the requested space and the old and new counts under
+`frozen replay`. The planner rounds down in blocks of 64 slots where possible
+to absorb small changes in available memory. It preserves the minimum cache
+needed for prompt processing and gives up at most one eighth of the initial
+slot count. Large contexts can exceed this allowance. Check the actual count
+after load and during your longest concurrent workload. Memory pressure can
+still shrink the cache. An explicit integer bypasses this adjustment, as does
+the CPU diagnostic. The normal serving configuration is unchanged.
+
+Repeat the service checks after a restart. Automatic sizing does not evaluate
+answer quality. Retain a tested manual setting if a different placement causes
+a regression on your workload.
+
 ## Compare before adopting
 
 Use the [full replay check](replay.md) on the ordinary server first. Set the same model alias, context, KV format, drafter and memory reserves as the candidate. Record a baseline report. Run again with the calibrated configuration, then compare a fresh restart to the first calibrated report. Keep the number of slots in the report notes. Four clients submitting to a one-slot server queue behind one another.

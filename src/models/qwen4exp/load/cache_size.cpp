@@ -142,6 +142,7 @@ int cache_size(Context& context) {
         // that allocates it; the CUDA runtime's own memory (graphs, streams, kernel modules) has no shape and is
         // counted as measured (runtime_figures.hpp).
         int64_t late_b = 0, first_b = 0;
+        uint64_t replay_extra = 0;
         const bool batch_windows = o.serve && o.batch >= 2 && slot0_is_solo;
         const bool slot_windows = !bslot_ss.empty() && cli::kv_has_batch_kernels(o.kv, (int) o.kv_resident);
         // the verify window's arena as init lays it out for windows of `rows` rows
@@ -200,13 +201,25 @@ int cache_size(Context& context) {
             // A cache with the elastic KV's tail gives a later allocation its room (Engine::graph_room).  Any other
             // cannot shrink, so the room is left now for what the slots' first use allocates: the graphs of the row
             // counts the start did not capture, and the other slots' drafter rings
-            if (o.serve && o.batch >= 2 && kv_floor <= 0) {
+            const bool replay = kv_floor > 0 && batch_windows && slot_windows && !multi_gpu &&
+                                o.reproducible && o.diag_tier_frozen && !o.diag_fixed_experts && *context.df_on;
+            if (o.serve && o.batch >= 2 && (kv_floor <= 0 || replay)) {
                 const int64_t reserve = counts * kBatchGraphReservePerCount;
-                if (slot_windows && reserve > o.window_graph_bytes) first_b += reserve - o.window_graph_bytes;
+                int64_t future = slot_windows ? std::max<int64_t>(0, reserve - o.window_graph_bytes) : 0;
                 if (batch_windows && *context.df_on) {
                     const uint64_t gran = std::max<uint64_t>(basalt::core::vmm::granularity(), 1);
-                    first_b += (int64_t) ((context.dflash2->ring_set_bytes() + gran - 1) / gran * gran) * (o.batch - 1);
+                    future += (int64_t) ((context.dflash2->ring_set_bytes() + gran - 1) / gran * gran) * (o.batch - 1);
                 }
+                if (replay) {
+                    // Later slots have not even mapped their KV floor or recurrent state yet.
+                    // Count their actual remaining allocations, leaving the elastic-tail calculation alone.
+                    replay_extra = (uint64_t) future + serve::kGraphHeadroom;
+                    for (const auto& slot : bslot_ss[0]) {
+                        const auto full = basalt::core::session_kv_bytes_for(*slot, slot->max_cells);
+                        const auto mapped = basalt::core::session_kv_mapped_bytes(*slot);
+                        if (full > mapped) replay_extra += full - mapped;
+                    }
+                } else first_b += future;
             }
             if (rows < want)
                 basalt::log::info("basalt generate", "batch windows: %d rows (%d would leave experts out of VRAM)", rows, want);
@@ -321,6 +334,13 @@ int cache_size(Context& context) {
                 o.vram_reserve_mib = r;
                 o.expert_cache = (int) s2;
             }
+        }
+        if (replay_extra && (uint64_t) o.expert_cache * cache_slot_bytes < expert_total_bytes) {
+            const int before = o.expert_cache;
+            o.expert_cache = (int) replay_cache_slots(before, min_slots, blob, replay_extra);
+            basalt::log::info("basalt generate", "frozen replay: %llu MiB requested for batch graphs, KV and draft "
+                              "growth, auto expert cache %d -> %d slots",
+                              (unsigned long long) (replay_extra >> 20), before, o.expert_cache);
         }
         if (o.expert_cache == 0) {
             // what is short, and what makes room: the numbers a small card picks from
