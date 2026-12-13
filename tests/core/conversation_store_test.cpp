@@ -36,9 +36,33 @@ void* operator new(std::size_t n) {
 void operator delete(void* p) noexcept { release(p); }
 void operator delete(void* p, std::size_t) noexcept { release(p); }
 
-int main() {
+static void write_cases(const std::string& dir, uint64_t id) {
+    written_from_source(dir + "-source", id);
+    the_writers_are_told_apart(dir + "-tellers", id);
+    failed_write_keeps_stored(dir + "-failed", id);
+    index_before_name(dir + "-index", id);
+    stale_match(dir + "-stale", id);
+    touched_evicted_last(dir + "-touched", id);
+    written_within_budget(dir + "-budget", id);
+    same_name_again(dir + "-again", id);
+    interrupted_write(dir + "-interrupted", id);
+    write_within_a_write(dir + "-within", id);
+}
+
+// Running the executable directly still exercises both suites. CTest isolates the
+// repeated failed writes so timeouts identify which part of the disk test stalled.
+int main(int argc, char** argv) {
     const std::string dir = basalt::platform::temp_dir() + "/basalt-store-test-" +
                             std::to_string((long long) basalt::platform::process_id());
+    const uint64_t id = 42;
+    if (argc == 2 && std::strcmp(argv[1], "--writes") == 0) {
+        write_cases(dir, id);
+        return failures ? 1 : 0;
+    }
+    if (argc > 1 && (argc != 2 || std::strcmp(argv[1], "--storage") != 0)) {
+        std::fprintf(stderr, "usage: conversation_store_test [--writes | --storage]\n");
+        return 2;
+    }
     std::vector<int32_t> ids(10000);
     for (size_t i = 0; i < ids.size(); ++i) ids[i] = (int32_t) (i * 7 + 3);
     const SavedConversation src = [&] {   // its live end far past the last checkpoint
@@ -47,7 +71,6 @@ int main() {
         c.kv.back().held_from = 1234;   // the draft layer's pages hold its own cells from there
         return c;
     }();
-    const uint64_t id = 42;
     {
         ConversationStore st;
         st.set_row_cells(4);
@@ -332,16 +355,7 @@ int main() {
         remove_dir(d3);
     }
     kv_left_in_files(dir + "-kv", id);
-    written_from_source(dir + "-source", id);
-    the_writers_are_told_apart(dir + "-tellers", id);
-    failed_write_keeps_stored(dir + "-failed", id);
-    index_before_name(dir + "-index", id);
-    stale_match(dir + "-stale", id);
-    touched_evicted_last(dir + "-touched", id);
-    written_within_budget(dir + "-budget", id);
-    same_name_again(dir + "-again", id);
-    interrupted_write(dir + "-interrupted", id);
-    write_within_a_write(dir + "-within", id);
+    if (argc == 1) write_cases(dir, id);
     ram_tier_to_store(dir + "-tiers", id);
     read_without_buffers(dir + "-buffers", id);
     bad_block_after_its_reader_left(dir + "-reader-left", id);
