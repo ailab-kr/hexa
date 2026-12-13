@@ -109,7 +109,10 @@ def measure_decode(cases, port, options):
         clocks.append(clock)
         return reply
 
-    report = measure(cases, ask)
+    return add_decode_times(measure(cases, ask), clocks)
+
+
+def add_decode_times(report, clocks):
     tokens, milliseconds = 0, 0.0
     missing = 0
     for row, clock in zip(report["rows"], clocks, strict=True):

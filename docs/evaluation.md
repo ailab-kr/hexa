@@ -240,6 +240,35 @@ time separately and compare matching suites with zero lost answers. A request
 error or a missing or invalid clock leaves the rate null and fails the command.
 Warm up separately and alternate server order across repeated trials.
 
+For the 5070 Ti serial check, restart the server for each of A1, B1, B2, A2.
+A is the 1x configuration and B is the candidate. On each start use the
+following commands, changing `run` to match. Keep the same weights and host.
+
+```sh
+run=A1
+serial() {
+    python -m tools.evaluate_exact --port 8080 --model qwen4-code --strict --decode \
+        --effort low --max-output-tokens 1024 "$@"
+}
+serial --offset 40 --count 1 --code-only --report "$run-warm.json"
+serial --offset 0 --count 12 --code-only --report "$run-code0.json"
+serial --offset 12 --count 12 --code-only --report "$run-code12.json"
+serial --offset 52 --count 6 --report "$run-mixed52.json"
+```
+
+After all four starts, run this in Bash.
+
+```bash
+python -m tools.compare_serial_decode --run A1-{code0,code12,mixed52}.json \
+    --run B1-{code0,code12,mixed52}.json --run B2-{code0,code12,mixed52}.json \
+    --run A2-{code0,code12,mixed52}.json
+```
+
+The checker reconstructs all 168 exact answers per run, verifies the settings
+and row totals, rejects duplicate reports and requires at least 10% faster
+generation in both pairs. The caller supplies the server order and configuration.
+Retain startup logs as evidence of the hardware, settings and restart order.
+
 An explicit worker count adds elapsed seconds per request, nearest-rank p95 across
 all responses and exact answers per wall second. Request timing starts inside the
 worker, excluding the client queue. Wall time includes starting and draining the pool.
