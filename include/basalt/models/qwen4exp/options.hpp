@@ -117,6 +117,10 @@ struct Options : CommonOptions {
     bool adapt_decay_set = false;
     /// the share of the streamed prompt experts the CPU computes (--prefill-cpu-share)
     double prefill_cpu_share = model::flag_default::prefill_cpu_share;
+    bool prefill_cpu_share_given = false;   // --prefill-cpu-share on the command line
+    /// --deterministic: --reproducible, --adapt-swaps 0, --diag-tier-frozen, --prefill-cpu-share 0 and
+    /// --diag-fixed-experts (finish_flags), so greedy requests repeat their text alone and in company
+    bool deterministic = false;
     /// --diag-fixed-experts: every expert row runs the same way whatever the cards hold: a prompt's on the GPU (the
     /// missed experts read over PCIe, no CPU share), a window's on the CPU pool (the windows see no expert in VRAM), so
     /// placements that differ (a split and its reference on one card) compute the same rows

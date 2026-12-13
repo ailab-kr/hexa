@@ -64,7 +64,8 @@ bool apply_flag(const model::FlagRow& row, const model::FlagValue& value, model:
     case Flag::mtp_window: o.mtp_window = value.number; break;
     case Flag::adapt_every: o.adapt_every = (int) value.number; o.adapt_every_given = true; break;
     case Flag::adapt_decay: o.adapt_decay = (float) value.real; o.adapt_decay_set = true; break;
-    case Flag::prefill_cpu_share: o.prefill_cpu_share = value.real; break;
+    case Flag::prefill_cpu_share: o.prefill_cpu_share = value.real; o.prefill_cpu_share_given = true; break;
+    case Flag::deterministic: o.deterministic = true; break;
     case Flag::relaxed_drafting:   // the value is optional: a number in (0, 1] when one follows
         o.relaxed_drafting = kRelaxedDraftingDefault;
         if (args.peek() != nullptr) {
@@ -159,6 +160,19 @@ std::optional<int> finish_flags(Options& o) {
     if (o.diag_gpu_check) {
         basalt::log::error("basalt generate", "--diag-gpu-check does not run in Qwen3.8-Flash-Next's serving engine; tools/gpu_identity.py compares its greedy tokens");
         return 2;
+    }
+    if (o.deterministic) {   // the preset wins over a placement value given beside it
+        if (o.adapt_swaps_given && o.adapt_swaps != 0)
+            basalt::log::warn("basalt", "--deterministic: --adapt-swaps %d set to 0", o.adapt_swaps);
+        if (o.peer_adapt_swaps > 0)
+            basalt::log::warn("basalt", "--deterministic: --peer-adapt-swaps %d set to 0", o.peer_adapt_swaps);
+        if (o.prefill_cpu_share_given && o.prefill_cpu_share != 0.0)
+            basalt::log::warn("basalt", "--deterministic: --prefill-cpu-share %g set to 0", o.prefill_cpu_share);
+        o.reproducible = o.diag_tier_frozen = o.diag_fixed_experts = true;
+        o.adapt_swaps = 0;
+        o.adapt_swaps_given = true;   // the link-sized swap count leaves it alone
+        o.peer_adapt_swaps = 0;
+        o.prefill_cpu_share = 0.0;
     }
     if (o.diag_batch_check) o.serve = true;   // the batch slots exist in the serving engine, which runs the check
     // every request is served in a slot; a K/V whose attention has no batch kernels (rotated 4-bit and K8Vx formats) runs
