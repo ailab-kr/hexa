@@ -64,6 +64,59 @@ All used an identical 1,024-token cap and strict output formatting. These are
 results for one family of short tasks with four translations per list. The general
 preset is unchanged.
 
+### Why compare against BF16?
+
+Use the same 12 lists in four languages, first as `sum(xs[1::2])` and then as
+`xs[1] + xs[3]`. For each prompt, feed the correct previous digits and check
+whether every next digit and the end token are ranked first. The same token
+IDs go to the original BF16 checkpoint and the NVFP4 engine. Prompt IDs for
+all 96 cases were also checked against the original Qwen4 tokenizer with
+`reasoning_effort="off"`. This measures the probability path of a known answer.
+It does not generate a free-form BF16 response or test reasoning on BF16.
+
+| Task | BF16 paths / 48 | Native NVFP4 paths / 48 | Both correct | Both missed |
+| --- | ---: | ---: | ---: | ---: |
+| Slice | 14 | 11 | 9 | 32 |
+| Direct indices | 46 | 46 | 46 | 2 |
+
+For `xs = [4, 8, 2, 16, 15]`, both models prefer 3 over 4 after the forced prefix 2
+in all four languages, even though the correct answer is 24. The native Spanish
+score also misses the first digit. Direct indexing selects 24. This points to a failure interpreting the slice without reasoning
+that already occurs in BF16. The NVFP4 path lost five BF16 successes and gained
+two others. Precision, kernels and execution paths differ, so this comparison
+cannot attribute those changes solely to quantization.
+
+The native scoring path uses one slot and teacher-forced verification windows.
+The four-slot server generates answers. Its results differ from the native path
+on eight slice cases with reasoning off. Keep those measures separate.
+At 4,992 resident experts, disabling speculation on the server reproduced all
+48 answers for each effort setting. Automatic placement without speculation
+increased the count to 5,973. With reasoning off this changed 13 answers and
+flipped two pass/fail decisions while leaving the same total. Low effort still
+passed all 48. These observations do not establish a general placement policy.
+
+### Reproduce the token comparison
+
+From a source checkout, use a local unmodified Qwen4-35B-A3B BF16 checkpoint with
+indexed safetensors and the matching NVFP4 pack. In addition to the project
+dependencies, the first command needs CUDA PyTorch, Transformers with native
+Qwen4 MoE support, Accelerate and safetensors. The run used PyTorch 2.11.0+cu128
+and Transformers 5.27.0 on Windows. It loads one layer at a time and gathers
+only referenced n-gram rows. The second command used the native Linux engine
+on the same GPU under WSL2. Stop other GPU workloads first. Use new output paths.
+
+```sh
+python -m tools.quality_suite.slice_bf16 --checkpoint /models/Qwen4-35B-A3B --pack models/Qwen4-35B-A3B-NVFP4.basalt --output reference.json
+python -m tools.quality_suite.slice_paths --pack models/Qwen4-35B-A3B-NVFP4.basalt --reference reference.json --engine bin/basalt --expert-cache 4992 --scores native.tsv --report paths.json
+```
+
+Choose a cache count appropriate to the device. The native command disables
+speculation and uses int8 KV with the bundled profile. Without `--engine`, the
+second command reads a previous TSV. Keep it with its original model and
+configuration. The raw TSV records positions and targets but no prompt hashes.
+The comparison rejects missing or extra rows and mismatched targets. A successful
+exit means the comparison completed. Inspect the report for differences.
+
 ## Pack
 
 One `.basalt` file, built from the official BF16 checkpoint ([Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B))
