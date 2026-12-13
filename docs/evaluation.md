@@ -269,6 +269,10 @@ and row totals, rejects duplicate reports and requires at least 10% faster
 generation in both pairs. The caller supplies the server order and configuration.
 Retain startup logs as evidence of the hardware, settings and restart order.
 
+For a fixed speed target, append `--beat-tps 480`. This replaces the 10% rule.
+Both B runs must exceed 480 tokens/s and beat their paired A runs. The same
+answer and timing checks apply. Record the threshold before starting the runs.
+
 An explicit worker count adds elapsed seconds per request, nearest-rank p95 across
 all responses and exact answers per wall second. Request timing starts inside the
 worker, excluding the client queue. Wall time includes starting and draining the pool.

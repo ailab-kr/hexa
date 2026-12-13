@@ -28,6 +28,20 @@ class SerialDecodeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(runs)
 
+    def test_absolute_target_requires_both_rates_and_wins(self):
+        runs = [run(43, 10), run(40, 11), run(40, 12), run(43, 13)]
+        self.assertFalse(compare(runs)["passed"])
+        self.assertTrue(compare(runs, 480)["passed"])
+        self.assertFalse(compare(runs, 500)["passed"])
+        runs[2] = run(42, 12)
+        self.assertFalse(compare(runs, 480)["passed"])
+        runs[2] = run(40, 12)
+        runs[3] = run(39, 13)
+        self.assertFalse(compare(runs, 480)["passed"])
+        for bad in (True, 0, -1, float("inf"), float("nan")):
+            with self.assertRaises(ValueError):
+                compare(runs, bad)
+
     def test_rejects_changed_answers_clocks_or_suite(self):
         runs = [run(120, 10), run(100, 11), run(100, 12), run(120, 13)]
         for field, value in (("actual", "wrong!"), ("predicted_n", True), ("predicted_ms", 0)):
