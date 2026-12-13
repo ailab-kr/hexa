@@ -281,6 +281,12 @@ private:
         bool tried = false;
     };
     std::vector<BatchGraph> batch_graphs_;
+    // A single session has fixed ring addresses. One graph per kept row count on the decode lane.
+    struct CommitGraph {
+        cudaGraphExec_t exec = nullptr;
+        bool tried = false;
+    };
+    CommitGraph commit_graphs_[9] = {};
 };
 
 }  // namespace basalt::core
