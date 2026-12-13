@@ -43,10 +43,15 @@ function(basalt_check_build_tools)
                                    "(apt install ninja-build, dnf install ninja-build, or https://ninja-build.org)")
       endif()
     endif()
+    # A Developer prompt sets VCINSTALLDIR; another MSVC environment (a portable toolchain's own setup script) is taken
+    # when it puts cl on PATH and sets INCLUDE and LIB, which is all the compiler reads.
     if(CMAKE_HOST_WIN32 AND NOT DEFINED ENV{VCINSTALLDIR})
-      _basalt_requirement_failed("Ninja on Windows needs the Visual Studio environment, which this shell does not have: "
-                                 "run `cmake --workflow --preset release` (it uses the Visual Studio generator), or "
-                                 "configure from a Developer prompt for VS 2022 (vcvarsall.bat x64)")
+      find_program(_basalt_env_cl NAMES cl NO_CACHE)
+      if(NOT _basalt_env_cl OR "$ENV{INCLUDE}" STREQUAL "" OR "$ENV{LIB}" STREQUAL "")
+        _basalt_requirement_failed("Ninja on Windows needs the Visual Studio environment, which this shell does not have: "
+                                   "run `cmake --workflow --preset release` (it uses the Visual Studio generator), or "
+                                   "configure from a Developer prompt for VS 2022 (vcvarsall.bat x64)")
+      endif()
     endif()
   elseif(NOT CMAKE_GENERATOR STREQUAL "Unix Makefiles")
     _basalt_requirement_failed("the ${CMAKE_GENERATOR} generator is not supported: use Ninja (-G Ninja), or "

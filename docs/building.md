@@ -13,8 +13,9 @@ where to get it:
   major.minor) or newer. It is the one in `-DCMAKE_CUDA_COMPILER`, `CUDACXX`, `PATH`, `CUDA_PATH` or `/usr/local/cuda/bin`,
   in that order; with a Visual Studio generator, the toolkit of the toolset's `cuda=` or of `CUDA_PATH`, which needs its
   Visual Studio integration.
-- A generator Basalt builds with: Ninja (with `ninja` on `PATH`; on Windows, inside the Visual Studio environment), Unix
-  Makefiles, or Visual Studio 2022 or newer.
+- A generator Basalt builds with: Ninja (with `ninja` on `PATH`; on Windows, inside the Visual Studio environment: a
+  Developer prompt, or another MSVC environment that puts `cl` on `PATH` and sets `INCLUDE` and `LIB`), Unix Makefiles,
+  or Visual Studio 2022 or newer.
 - GCC 13 or newer on Linux, MSVC 19.44 or newer on Windows. Clang is accepted as it is, untested.
 
 `CMakePresets.json` needs CMake 3.30 or newer (it picks the host's preset file under `cmake/presets/`); a configure by hand
