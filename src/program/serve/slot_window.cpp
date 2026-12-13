@@ -468,7 +468,10 @@ void Runtime::end_slot(int b, const char* fin) {
     const SlotTally* tl = stats.slot(b);
     const LookupCounts lc = tl != nullptr ? tl->look : LookupCounts{};
     const double ms = std::chrono::duration<double, std::milli>(Clock::now() - sl.t0).count();
-    std::printf("BDONE %d %lld %s %.1f %lld %lld %lld %lld %lld %lld\n", b, (long long) sl.produced, fin, ms,
+    // sl.produced includes the token sampled before slot admission. Include
+    // its decode time in BDONE too, keeping per-window diagnostics slot-only.
+    const double all_ms = sl.sum_ms + ms;
+    std::printf("BDONE %d %lld %s %.1f %lld %lld %lld %lld %lld %lld\n", b, (long long) sl.produced, fin, all_ms,
                 (long long) sl.drafts_accepted, (long long) sl.drafts_offered, (long long) sl.windows,
                 (long long) lc.hits, (long long) lc.lookups, (long long) lc.offloaded);
     if (sl.decode_timing && sl.windows > 0) {
@@ -486,7 +489,6 @@ void Runtime::end_slot(int b, const char* fin) {
                           (double) (adapt.out_bytes - timing.adapt0.out_bytes) / 1048576.0);
     }
     if (!sl.sum_prompt.empty()) {   // the request's summary, as a solo request prints it
-        const double all_ms = sl.sum_ms + ms;
         basalt::log::info("basalt serve", "%s, %lld generated in %.0f ms (%.1f tok/s), drafts accepted %lld of %lld, %zu checkpoints%s",
                           sl.sum_prompt.c_str(), (long long) sl.produced, all_ms, all_ms > 0 ? 1000.0 * sl.produced / all_ms : 0.0,
                           (long long) (sl.sum_drafts_accepted + sl.drafts_accepted), (long long) (sl.sum_drafts_offered + sl.drafts_offered),
