@@ -9,6 +9,7 @@ All use four slots, an 8,192-token context, int8 KV, low reasoning and the same 
 | Hardware | Configuration | What it does |
 | --- | --- | --- |
 | One card | [1x](configuration/qwen4-35b-5070ti-1x.json) | Runs DFlash2 on GPU 0 with the model's automatic VRAM reserve |
+| One card, independent tasks | [Batch](#optional-batch-preset-for-four-independent-requests) | Optimized for four concurrent requests with no conversation reuse |
 | Two cards, try first | [2x peer](configuration/qwen4-35b-5070ti-2x-peer.json) | GPU 0 runs all layers and DFlash2. GPU 1 computes additional experts and can help with long prompt reads |
 | Two cards, alternative | [2x split](configuration/qwen4-35b-5070ti-2x-split.json) | Divides layers and KV across GPUs by available memory and uses MTP because DFlash2 cannot run across a layer split |
 
@@ -82,3 +83,67 @@ Separate checks scored 72/72 on both presets. The example-assisted streaming tes
 scored 40/40 on both. Its single runs took 7.08 seconds on A and 6.16 seconds on B.
 The four longer prompts had a median of 1,854 input tokens. This does not establish
 full-context capacity or general coding accuracy.
+
+## Throughput for independent tasks
+
+On the same 300 W RTX 5070 Ti, use the existing 1x preset and up to four concurrent
+clients for independent work. For one interactive conversation keep requests sequential.
+The client-side concurrency setting changes neither the model nor the server configuration.
+
+Using [timed exact checks](evaluation.md#measure-throughput-on-independent-exact-tasks),
+we sent the same prompts first with one worker then four, restarted the server and
+reversed the order. Each server received four warmup prompts at index 40. The slice
+test used indices 0–11. The separate mixed test used indices 52–57 (omit `--code-only`,
+set `--offset 52 --count 6`). We excluded an exploratory mixed set at offset 36 from
+the comparison because four of its prompts overlapped warmup.
+
+| Cases | Workers | Exact per run | Wall seconds (first / second) | Request p95 (first / second) |
+| --- | ---: | ---: | ---: | ---: |
+| Slice | 1 | 48/48 | 7.218 / 6.977 | 0.165 / 0.156 |
+| Slice | 4 | 48/48 | 5.060 / 5.210 | 0.511 / 0.528 |
+| Mixed | 1 | 72/72 | 10.626 / 10.455 | 0.175 / 0.167 |
+| Mixed | 4 | 72/72 | 8.054 / 8.195 | 0.550 / 0.596 |
+
+The p95 is per request, in seconds, within each invocation. Four workers improve
+throughput by keeping multiple requests in flight. This increases the time a single
+request spends waiting for its response. It does not accelerate a single generation.
+
+### Serial screening
+
+Four single starts on the 1x workload above (168 requests each, all exact) took
+24.837 s with unchanged settings, 28.093 s with `prompt-cache=0`, 24.907 s with
+`prefill-cpu-share=0.25` and 24.888 s with `max-running=1`. One slot allowed 6,579 resident
+experts versus 5,952, but did not reduce wall time. Keep the four-slot configuration.
+
+### Optional batch preset for four independent requests
+
+Copy [the batch JSON](configuration/qwen4-35b-5070ti-batch.json) beside the NVFP4 pack
+and launch from the repository root with the same code ranking in place.
+
+```sh
+bin/basalt serve --config models/qwen4-35b-5070ti-batch.json
+```
+
+Send up to four independent requests at once to `qwen4-code`. The only change from
+1x is `prompt-cache=0`. The engine reads each prompt from the start and skips keeping
+conversation checkpoints. For sequential requests or follow-up questions use the regular
+1x configuration. A single client saw slower completion with caching off in the screen above.
+
+We restarted in the order below using the same 300 W GPU, native engine and 5,952
+resident experts each time. On each start warm up with four code prompts at offset 40
+using one worker. Run the slice and mixed tests above in order with four workers,
+then the separate 40-request example-assisted streaming test. The exact-task times
+exclude warmup, server startup and streaming.
+
+| Run | Slice seconds | Mixed seconds | Total seconds | Exact | Generated tokens | Streaming seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1x A1 | 5.179 | 8.127 | 13.306 | 120/120 | 2989 | 6.075 |
+| Batch B1 | 4.197 | 7.168 | 11.365 | 120/120 | 2984 | 6.127 |
+| Batch B2 | 4.407 | 7.150 | 11.556 | 120/120 | 2984 | 6.063 |
+| 1x A2 | 5.126 | 8.277 | 13.403 | 120/120 | 2989 | 6.104 |
+
+The batch preset reduced wall time by 14.6% and 13.8% in the two orders.
+Pooled correct answers per second increased from 8.99 to 10.47. Token counts differed
+slightly, so exact final answers do not imply identical generation paths. The separate
+streaming check passed 40/40 each time with no consistent speed gain. These results
+apply to this short four-client workload on one card.

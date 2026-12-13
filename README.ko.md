@@ -62,6 +62,8 @@ Windows에서는 마지막 두 명령의 실행 파일을 `.\bin\basalt.exe`로 
 
 ### Qwen4-35B 우선 평가
 
+[독립 작업 4건 동시 처리 설정](docs/qwen4-5070ti.md#optional-batch-preset-for-four-independent-requests)은 대화 상태를 재사용하지 않습니다.
+
 [RTX 5070 Ti 구성 안내](docs/qwen4-5070ti.md)에서 한 장용 실측 결과와 두 장용 실험 설정을 확인하세요.
 
 일반 서버를 종료하고 [qwen4-35b.json](docs/configuration/qwen4-35b.json)을 `models/`의 모델 파일 옆에 복사하세요.
