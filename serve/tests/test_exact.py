@@ -8,7 +8,7 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
-from tools.evaluate_exact import PROMPTS, evaluate, fixtures, main, measure, problems, request_options
+from tools.evaluate_exact import PROMPTS, evaluate, fixtures, main, measure, measure_decode, problems, request_options
 
 
 class ExactTests(unittest.TestCase):
@@ -77,6 +77,30 @@ class ExactTests(unittest.TestCase):
                 self.assertEqual(r["total"]["exact"], len(cases))
                 suites.add(r["suite"])
         self.assertEqual(len(suites), 3)
+
+    def test_serial_decode_uses_token_weighted_engine_clock(self):
+        cases = list(fixtures(0, 1))[:2]
+        expected = {c[3]: c[4] for c in cases}
+
+        def run(last):
+            clocks = iter([dict(predicted_n=10, predicted_ms=100, prompt_ms=600), last])
+
+            def respond(port, body, *, timings):
+                timings.update(next(clocks))
+                return expected[body["input"]], None
+
+            with patch("tools.evaluate_exact.probe", respond):
+                return measure_decode(cases, 8080, {})
+
+        report = run(dict(predicted_n=60, predicted_ms=250))
+        self.assertEqual(report["decode"]["tokens_per_second"], 200)
+        self.assertEqual(report["rows"][1]["predicted_n"], 60)
+        for bad in ({}, dict(predicted_n=True, predicted_ms=1), dict(predicted_n=50, predicted_ms=0),
+                    dict(predicted_n=50, predicted_ms=float("nan"))):
+            report = run(bad)
+            self.assertEqual(report["decode"]["missing"], 1)
+            self.assertIsNone(report["decode"]["tokens_per_second"])
+            self.assertEqual(report["total"]["exact"], 2)
 
     def test_references(self):
         for i in range(256):

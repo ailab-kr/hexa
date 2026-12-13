@@ -233,6 +233,13 @@ python -m tools.evaluate_exact --port 8080 --model qwen4-code --strict --code-on
 python -m tools.evaluate_exact --port 8080 --model qwen4-code --strict --code-only --count 12 --max-output-tokens 1024 --effort low --workers 4 --report four.json
 ```
 
+For serial decode speed, replace `--workers 1` with `--decode` and use a new
+report path. The runner sums response `timings.predicted_n` and divides by
+total `predicted_ms` in seconds. This excludes prompt processing. Check wall
+time separately and compare matching suites with zero lost answers. A request
+error or a missing or invalid clock leaves the rate null and fails the command.
+Warm up separately and alternate server order across repeated trials.
+
 An explicit worker count adds elapsed seconds per request, nearest-rank p95 across
 all responses and exact answers per wall second. Request timing starts inside the
 worker, excluding the client queue. Wall time includes starting and draining the pool.

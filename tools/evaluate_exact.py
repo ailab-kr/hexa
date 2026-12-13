@@ -99,6 +99,33 @@ def measure(cases, ask, workers=None):
     return report
 
 
+def measure_decode(cases, port, options):
+    """Serial engine generation time only. Never drop a failed or untimed row."""
+    clocks = []
+
+    def ask(prompt):
+        clock = {}
+        reply = probe(port, dict(options, input=prompt), timings=clock)
+        clocks.append(clock)
+        return reply
+
+    report = measure(cases, ask)
+    tokens, milliseconds = 0, 0.0
+    missing = 0
+    for row, clock in zip(report["rows"], clocks, strict=True):
+        count, ms = clock.get("predicted_n"), clock.get("predicted_ms")
+        if (row["error"] or type(count) is not int or count <= 0 or type(ms) not in (int, float)
+                or not math.isfinite(ms) or ms <= 0):
+            missing += 1
+            continue
+        row.update(predicted_n=count, predicted_ms=ms)
+        tokens += count
+        milliseconds += ms
+    report["decode"] = dict(missing=missing, tokens=tokens, milliseconds=milliseconds,
+                            tokens_per_second=1000 * tokens / milliseconds if milliseconds and not missing else None)
+    return report
+
+
 def request_options(model, effort, limit, strict):
     options = dict(model=model, temperature=0, seed=97, max_output_tokens=limit, script_filter="off")
     if effort != "default":
@@ -110,7 +137,9 @@ def request_options(model, effort, limit, strict):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--workers", type=int, help="measure requests in flight, e.g. 1 or 4")
+    timing = parser.add_mutually_exclusive_group()
+    timing.add_argument("--decode", action="store_true", help="measure serial generation tokens per engine second")
+    timing.add_argument("--workers", type=int, help="measure requests in flight, e.g. 1 or 4")
     parser.add_argument("--port", required=True, type=int)
     parser.add_argument("--model", required=True)
     parser.add_argument("--offset", default=0, type=int)
@@ -133,14 +162,17 @@ def main():
     cases = list(fixtures(args.offset, args.count, args.code_form))
     if args.code_only:
         cases = [case for case in cases if case[1] == "code"]
-    report = measure(cases, lambda prompt: probe(args.port, dict(options, input=prompt)), args.workers)
+    if args.decode:
+        report = measure_decode(cases, args.port, options)
+    else:
+        report = measure(cases, lambda prompt: probe(args.port, dict(options, input=prompt)), args.workers)
     identity = [cases, options] if args.workers is None else [cases, options, args.workers]
     report.update(code_form=args.code_form, options=options, offset=args.offset, count=args.count,
                   suite=hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest())
     with args.report.open("x", encoding="utf8") as out:
         json.dump(report, out, ensure_ascii=False, indent=2)
     print(json.dumps({k: v for k, v in report.items() if k != "rows"}))
-    return int(report["total"]["exact"] != len(cases))
+    return int(report["total"]["exact"] != len(cases) or (args.decode and report["decode"]["tokens_per_second"] is None))
 
 
 if __name__ == "__main__":

@@ -183,7 +183,7 @@ def compare_runs(report, reference):
     return changes
 
 
-def probe(port, body):
+def probe(port, body, *, timings=None):
     req = Request(f"http://127.0.0.1:{port}/v1/responses", json.dumps(body).encode(),
                   {"Content-Type": "application/json"})
     try:
@@ -197,7 +197,10 @@ def probe(port, body):
     except ValueError:
         return None, "malformed"
     try:
-        return answer(reply), None
+        result = answer(reply)
+        if timings is not None and isinstance(reply.get("timings"), dict):
+            timings.update(reply["timings"])
+        return result, None
     except ValueError as exc:
         return None, str(exc)
 
