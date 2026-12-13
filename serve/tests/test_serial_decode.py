@@ -32,6 +32,33 @@ class SerialDecodeTests(unittest.TestCase):
         runs[3] = run(46, 10)
         self.assertFalse(compare(runs, 500, require_faster_wall=True)["passed"])
 
+    def test_length_gate_catches_equal_totals_and_restart_drift(self):
+        runs = [run(46, 13), run(39, 12), run(39, 10), run(46, 14)]
+        for target in (None, 500):
+            result = compare(runs, target, require_same_lengths=True, require_faster_wall=True)
+            self.assertTrue(result["passed"])
+            self.assertEqual(result["length_mismatches"], 0)
+        # Keep both pairwise comparisons identical. Only the second restart changes two lengths.
+        for arm in runs[2:]:
+            rows = arm[2]["rows"]
+            rows[0]["predicted_n"] += 1
+            rows[-1]["predicted_n"] -= 1
+        for target in (None, 500):
+            self.assertTrue(compare(runs, target)["passed"])
+            result = compare(runs, target, require_same_lengths=True, require_faster_wall=True)
+            self.assertEqual(result["length_mismatches"], 2)
+            self.assertFalse(result["passed"])
+
+    def test_length_gate_blocks_a_rate_gain_from_extra_tokens(self):
+        runs = [run(46, 13), run(46, 12), run(46, 10), run(46, 14)]
+        for arm in runs[1:3]:
+            for report in arm:
+                add_decode_times(report, [dict(predicted_n=24, predicted_ms=46)] * len(report["rows"]))
+        self.assertTrue(compare(runs, 500)["passed"])
+        result = compare(runs, 500, require_same_lengths=True)
+        self.assertEqual(result["length_mismatches"], 168)
+        self.assertFalse(result["passed"])
+
     def test_both_orders_must_pass(self):
         runs = [run(110, 10), run(100, 11), run(100, 12), run(110, 13)]
         self.assertTrue(compare(runs)["passed"])

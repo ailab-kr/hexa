@@ -273,6 +273,12 @@ For a fixed speed target, append `--beat-tps 480`. This replaces the 10% rule.
 Both B runs must exceed 480 tokens/s and beat their paired A runs. The same
 answer and timing checks apply. Record the threshold before starting the runs.
 
+For reproducibility checks, add `--require-same-lengths`. The checker reports
+`length_mismatches`, the number of fixtures whose generated token counts differ
+across the four starts. This flag requires zero mismatches, even when the
+totals match and every visible answer is correct. Verify token IDs separately
+to detect substitutions that preserve length.
+
 Add `--require-faster-wall` to either rule to require shorter total elapsed
 time across the three segments in **each** pair (B1 vs A1 and B2 vs A2).
 A tie fails. The `faster_wall` array reports those two comparisons in order.

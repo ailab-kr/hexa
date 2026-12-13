@@ -34,20 +34,24 @@ def validate(report, offset, count, code_only):
     return clock["tokens"], clock["milliseconds"], wall
 
 
-def compare(runs, beat_tps=None, *, require_faster_wall=False):
+def compare(runs, beat_tps=None, *, require_faster_wall=False, require_same_lengths=False):
     if beat_tps is not None and (type(beat_tps) not in (float, int) or not math.isfinite(beat_tps) or beat_tps <= 0):
         raise ValueError("expected a finite positive tokens/s target")
     first, second, third, last = runs
     seen = set()
     totals = []
+    lengths = []
     for run in (first, second, third, last):
         parts = []
+        counts = []
         for report, segment in zip(run, SEGMENTS, strict=True):
             key = canonical(report)
             if key in seen:
                 raise ValueError("duplicate report")
             seen.add(key)
             parts.append(validate(report, *segment))
+            counts.extend(row["predicted_n"] for row in report["rows"])
+        lengths.append(counts)
         tokens, ms, wall = map(sum, zip(*parts))
         totals.append(dict(tokens=tokens, milliseconds=ms, wall_seconds=wall, tokens_per_second=1000 * tokens / ms))
     pairs = ((0, 1), (3, 2))
@@ -60,6 +64,11 @@ def compare(runs, beat_tps=None, *, require_faster_wall=False):
         # Check unrounded wall times in both orders. Faster generation can still cost more per request.
         wins = [totals[b]["wall_seconds"] < totals[a]["wall_seconds"] for a, b in pairs]
         result.update(faster_wall=wins, passed=result["passed"] and all(wins))
+    # Visible answers can match even when hidden reasoning changes. Compare every fixture, including
+    # the two restarts of each engine. Equal run totals can hide changes in opposite directions.
+    result["length_mismatches"] = sum(len(set(values)) > 1 for values in zip(*lengths, strict=True))
+    if require_same_lengths and result["length_mismatches"]:
+        result["passed"] = False
     return result
 
 
@@ -71,10 +80,13 @@ def main():
                         "instead of requiring 10 percent relative gain")
     parser.add_argument("--require-faster-wall", action="store_true",
                         help="also require lower total wall time for all 168 requests in both pairs")
+    parser.add_argument("--require-same-lengths", action="store_true",
+                        help="require the same generated token count per fixture across all four starts")
     args = parser.parse_args()
     try:
         result = compare([[json.loads(p.read_text(encoding="utf8")) for p in run] for run in args.run],
-                         args.beat_tps, require_faster_wall=args.require_faster_wall)
+                         args.beat_tps, require_faster_wall=args.require_faster_wall,
+                         require_same_lengths=args.require_same_lengths)
     except (ValueError, KeyError, TypeError, AttributeError, OSError, OverflowError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2))
