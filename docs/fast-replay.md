@@ -1,0 +1,38 @@
+# Calibrated Qwen4 replay
+
+This optional example uses a fixed ranking of experts for a mixed GPU and system memory deployment. It targets one GPU and a Qwen4-35B-A3B NVFP4 pack with DFlash2. It preserves single-slot queueing. Calibration and scoring use separate prompts.
+
+The normal server settings are unchanged. Start with [plain replay](replay.md) if the model fits entirely on the GPU or your build lacks the profile flags.
+
+## Prepare two profiles
+
+1. Copy [qwen4-calibrate.json](configuration/qwen4-calibrate.json) beside your model. Set the model filename. Set `expert-profile-save` to a new, writable **absolute** path ending in `general.prof`. Use forward slashes in JSON on Windows. An existing profile can affect initial placement. Use a fresh filename for each run.
+2. Start a dedicated local server with `bin/basalt serve --config /path/to/qwen4-calibrate.json` or the Windows executable. Leave other clients disconnected. Wait for the server to load.
+3. Run this command from the checkout in PowerShell. The [calibration inputs](configuration/qwen4-calibration-prompts.json) contain eight general prompts and sixteen office, language and coding prompts. This step uses the first group.
+
+```powershell
+$env:HEXA_CALIBRATE_MODEL = "qwen4"
+$env:HEXA_CALIBRATE_GROUP = "general"
+uv run --locked python -m unittest serve.tests.test_replay.Calibrate
+```
+
+4. Unload the model in the local console to save its profile. Confirm the file exists and stop the server. Forced termination may lose the profile.
+5. Change the save path to a fresh `work.prof`, restart the server and repeat with `$env:HEXA_CALIBRATE_GROUP = "work"`. Unload again and stop the server. Clear both calibration variables. On Linux, use `export NAME=value` and `unset NAME` instead.
+
+## Merge and replay
+
+Combine the two profiles and the original ranking for the same architecture and pack. The example below assumes the two new files are in the current directory. Locate the original in the matching engine distribution.
+
+```sh
+python tools/merge_expert_profiles.py general.prof work.prof data/profiles/qwen4exp-40x256.prof -o combined.prof
+```
+
+The tool averages ranks with equal weights. Ties use layer and expert order. It validates the complete v1 ranking and inverse table and refuses to overwrite output. Matching dimensions alone cannot establish that two files came from the same model. Keep records of the model and all three input file hashes.
+
+Copy [qwen4-replay-fast.json](configuration/qwen4-replay-fast.json) next to the pack, set the model name and replace `expert-profile` with the absolute path to `combined.prof`. Start the server with that config. The ranking is read at startup. No adaptive swaps or writes to the profile occur during replay.
+
+## Compare before adopting
+
+Use the [full replay check](replay.md) on the ordinary server first. Set the same model alias, context, KV format, drafter and memory reserves as the candidate. Record a baseline report. Run again with the calibrated configuration, then compare a fresh restart to the first calibrated report. Keep the number of slots in the report notes. Four clients submitting to a one-slot server queue behind one another.
+
+Collect both weighted decode speed and wall time. A change in expert placement can change token selection, answer length and correctness. Inspect every failed case. Try additional unseen inputs from your workload before adopting a profile. Recalibrate after changes to the model, available memory or hardware. Keep learned profiles local unless you have reviewed them for publication.

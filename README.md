@@ -79,7 +79,7 @@ For Korean output, try `"script_filter": "auto"` in the request. The correspondi
 
 [Run the multilingual checks](docs/multilingual.md) for 12 languages, mixed-script IDs and cross-language instructions. The default filter is `off`. Compare `auto` on your workload, especially when the answer requires a script missing from the prompt.
 
-For Qwen4 evaluations, try the [single-slot replay configuration](docs/replay.md). It queues concurrent requests. The replay test reports text consistency, exact-answer failures and decode speed separately.
+For Qwen4 evaluations, try the [single-slot replay configuration](docs/replay.md). It queues concurrent requests. The replay test reports text consistency, exact-answer failures and decode speed separately. [Calibrate expert placement](docs/fast-replay.md) and compare decode speed, total elapsed time and exact answers against a saved baseline.
 
 ## Test and contribute
 
