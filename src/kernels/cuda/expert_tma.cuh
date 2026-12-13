@@ -167,7 +167,17 @@ __device__ __forceinline__ int produce_item(uint8_t* smem, uint64_t* full, uint6
 #pragma unroll 4
         for (int id = lane + 32 * pw; id < WN; id += 32 * C::PW) {
             const int r = id / WP, pc = id - r * WP;
-            cp_async16(W + r * C::RS + 16 * pc, rowbase(r) + q * C::RS + 16 * pc);
+            // SM 120: prefetch the rest of the cache line while issuing the
+            // narrow NVFP4 tile's weight copies. Each copy still writes 16 bytes.
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 1200
+            if constexpr (C::TT == 8 && C::PW == 4) {
+                asm volatile("cp.async.cg.shared.global.L2::128B [%0], [%1], 16;" ::
+                             "r"(smem_u32(W + r * C::RS + 16 * pc)), "l"(rowbase(r) + q * C::RS + 16 * pc) : "memory");
+            } else
+#endif
+            {
+                cp_async16(W + r * C::RS + 16 * pc, rowbase(r) + q * C::RS + 16 * pc);
+            }
         }
         if (q == 0) before_act(gi);
         // the activations: 32 16-byte pieces an entry (64 FP32: piece p of group p / 4 at its 16 p % 4 bytes)

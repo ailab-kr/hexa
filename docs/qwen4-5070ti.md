@@ -358,6 +358,31 @@ Before those streams, each server ran the 168 questions at offsets 2200,
 were 491.48 and 493.63 tokens/s respectively. The consistent improvement
 across these tests was in response latency.
 
+#### Narrow expert tiles on SM 120
+
+We compared 57554660 (A) with the single-slot reporting fix and an L2
+prefetch hint for the narrow NVFP4 expert tiles (B). Profiling was off.
+The hint requests 128 bytes while each asynchronous weight copy still
+transfers 16 bytes to shared memory. The arithmetic is unchanged.
+
+On one 300 W RTX 5070 Ti with driver 621.12 and CUDA 13.3, we used the
+short preset and the same four warmup and 168 timed questions per start.
+Other candidate screens ran between A1 and B1.
+
+| Run | Decode tokens/s | Wall seconds |
+| --- | ---: | ---: |
+| A1 | 480.24 | 20.836 |
+| B1 | 486.19 | 20.809 |
+| B2 | 486.28 | 20.751 |
+| A2 | 481.45 | 20.909 |
+
+All four runs generated 4,258 tokens and scored 168/168, 48/48 streamed,
+72/72 on indices and 6/8 on long outputs with the same two Spanish
+formatting errors. The 120 code questions reached 502.74 and 502.36
+tokens/s on B. The full suite missed 500 both times. Median time to first
+visible text across the two sets of 48 streams was 117.74 ms for A and
+116.96 ms for B. These runs do not establish a perceptible latency gain.
+
 ### Optional batch preset for four independent requests
 
 Copy [the batch JSON](configuration/qwen4-35b-5070ti-batch.json) beside the NVFP4 pack
