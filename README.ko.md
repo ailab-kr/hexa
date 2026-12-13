@@ -50,15 +50,27 @@ for item in result["output"]:
 | 빌드 | 릴리스 프리셋용 CMake 3.30 이상, CUDA 툴킷과 C++ 컴파일러. [빌드 요건](docs/building.md)과 [지원 플랫폼](docs/platforms.md) 참조 |
 | 모델 | 호환되는 [모델 파일](docs/models/index.md)과 충분한 GPU 및 시스템 메모리. 모델 가중치에는 개별 라이선스 적용 |
 
-Ctrl+C로 모의 서버를 종료하세요. 저장소 최상위 폴더에서 아래 명령을 실행합니다. `./models/model.basalt`를 내려받은 파일 경로로 바꾸세요. [Qwen4 모델 안내](docs/models/qwen4-35b-a3b.md)에서 다운로드 예시를 볼 수 있습니다.
+**Hexa의 최우선 최적화·검증 대상은 Qwen4-35B-A3B입니다.** Ctrl+C로 모의 서버를 종료하세요. [모델 안내](docs/models/qwen4-35b-a3b.md)에 따라 `Qwen4-35B-A3B-NVFP4.basalt`를 `models/`에 저장한 뒤 저장소 최상위 폴더에서 실행합니다.
 
 ```sh
 cmake --workflow --preset release
 bin/basalt doctor
-bin/basalt serve --model ./models/model.basalt --host 127.0.0.1 --port 8080
+bin/basalt serve --model ./models/Qwen4-35B-A3B-NVFP4.basalt --host 127.0.0.1 --port 8080
 ```
 
 Windows에서는 마지막 두 명령의 실행 파일을 `.\bin\basalt.exe`로 지정하세요. 모델을 불러오지 못하면 [서버 시작 및 상태 확인](docs/running.md)을 참고하세요. 예시에서는 로컬 컴퓨터에서만 접속할 수 있습니다.
+
+### Qwen4-35B 우선 평가
+
+일반 서버를 종료하고 [qwen4-35b.json](docs/configuration/qwen4-35b.json)을 `models/`의 모델 파일 옆에 복사하세요.
+전문가 순위 파일을 읽을 수 있도록 저장소 최상위 폴더에서 실행합니다.
+[동시 요청 4개용 설정](docs/models/qwen4-35b-a3b.md#hexa-evaluation)은 슬롯당 8,192토큰을 지원하며
+GPU 메모리에 맞게 전문가 수를 자동으로 정합니다. 모델이 로드되면 별도 터미널에서 두 번째 명령을 실행하세요.
+
+```sh
+bin/basalt serve --config models/qwen4-35b.json
+uv run --locked python -m tools.evaluate_replay qwen4 runs/first --save-answers
+```
 
 ## Hexa의 변경 사항
 

@@ -50,15 +50,27 @@ A successful mock request prints `completed` and a canned response. With a real 
 | Build | CMake 3.30+ for the release preset, CUDA toolkit, and a supported C++ compiler. Check [build requirements](docs/building.md) and [platforms](docs/platforms.md). |
 | Model | A compatible [model pack](docs/models/index.md) with sufficient VRAM and system memory. Weights have their own licenses. |
 
-Stop the mock server with Ctrl+C. From the repository root, replace `./models/model.basalt` with the file you downloaded. See the [Qwen4 model guide](docs/models/qwen4-35b-a3b.md) for one example.
+**Qwen4-35B-A3B is Hexa’s first priority for optimization and regression testing.** Stop the mock server with Ctrl+C. Follow the [model guide](docs/models/qwen4-35b-a3b.md) to place `Qwen4-35B-A3B-NVFP4.basalt` in `models/`, then run these commands from the repository root.
 
 ```sh
 cmake --workflow --preset release
 bin/basalt doctor
-bin/basalt serve --model ./models/model.basalt --host 127.0.0.1 --port 8080
+bin/basalt serve --model ./models/Qwen4-35B-A3B-NVFP4.basalt --host 127.0.0.1 --port 8080
 ```
 
 On Windows, use `.\bin\basalt.exe` for the last two commands. Check [health and startup](docs/running.md) if loading fails. The examples bind to the local machine.
+
+### Qwen4-35B evaluation
+
+Stop the ordinary server first. Copy [qwen4-35b.json](docs/configuration/qwen4-35b.json) next to
+the model in `models/`. Run from the repository root so the bundled expert ranking resolves.
+The [four-slot preset](docs/models/qwen4-35b-a3b.md#hexa-evaluation) uses an 8,192-token context
+and automatic expert placement. Run the second command in a separate terminal once loaded.
+
+```sh
+bin/basalt serve --config models/qwen4-35b.json
+uv run --locked python -m tools.evaluate_replay qwen4 runs/first --save-answers
+```
 
 ## What Hexa changes
 

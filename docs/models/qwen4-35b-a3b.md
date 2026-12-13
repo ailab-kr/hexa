@@ -4,6 +4,39 @@ Qwen's first Qwen4 release, on the Qwen4-Exp architecture (`qwen4exp`, the one [
 widths. Runs on one Blackwell GPU with the same command as any model: `basalt serve PACK`. What it supports next to the others:
 [models](index.md). Rounding and quality: [precision](../precision/qwen4-35b-a3b.md).
 
+## Hexa evaluation
+
+Hexa prioritizes this pack for multilingual accuracy, replay stability and throughput.
+For the first GPU check, use the [four-slot preset](../configuration/qwen4-35b.json)
+with the NVFP4 pack. Copy the JSON beside the model and keep the
+[ranking](../configuration/qwen4-35b.prof) under `docs/configuration/` in your working directory.
+The server resolves the pack relative to the configuration file and the ranking relative to the
+working directory. From the repository root, start `bin/basalt serve --config models/qwen4-35b.json`.
+
+The ranking contains only expert coordinates and inverse ranks for 40 layers with 256 experts each.
+It merges the original ranking with the two calibration groups in the
+[profile guide](../fast-replay.md). No calibration run is needed to try the preset.
+Automatic cache sizing reserves headroom for concurrent work. Check the loaded expert count
+on your own hardware. Use a separate baseline with matching slot count, KV precision, context
+and draft model before comparing performance.
+
+```sh
+uv run --locked python -m tools.evaluate_replay qwen4 runs/first --save-answers
+# Restart the same server before the next command.
+uv run --locked python -m tools.evaluate_replay qwen4 runs/restart --reference runs/first
+uv run --locked python -m tools.evaluate_load --model qwen4 --port 8080 --example --report runs/stream.json
+```
+
+In one RTX 5070 Ti (16 GB) WSL2 run, automatic placement selected 4,992 resident experts.
+Weighted decode was 172.1 tokens/s with the bundled ranking and 130.0 with the same frozen
+settings and the original ranking. Both runs used identical replay prompts. Answer lengths
+varied. Relative to a separate ordinary four-slot baseline, the calibrated run reached 101.5%
+of decode speed and 97.8% of concurrent throughput, with 6.9% higher concurrent p95 latency.
+These measurements apply only to this workload. Check other devices and workloads independently.
+
+Keep the unassisted retrieval results separate from the example-assisted check.
+See [evaluation](../evaluation.md) for exact scoring, service thresholds and independent review.
+
 ## Pack
 
 One `.basalt` file, built from the official BF16 checkpoint ([Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B))
