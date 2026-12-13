@@ -689,6 +689,9 @@ int mid_chain_ring_slots(int type_q, int type_z, int type_o) { return make_geo(t
 // the out phase adds a row as dense_tc_one does (a Q8_0 row too long for the tile's smem part: as the two-warp-group
 // 1024-value chunks)
 bool mid_chain_out_exact(int type_o, const void* wo, int n_in, int n_out) {
+    // A3B: dense_tc routes aligned I8 rows to dense_sk, which uses the same 24 logical warps
+    // and applies the row scale after reduction. dense_tc_layout only describes the tile fallback.
+    if (type_o == kNativeI8Row && n_in == 4096 && n_out == 2048 && wo != nullptr && ((uintptr_t) wo & 15) == 0) return true;
     return dense_tc_layout(type_o, n_in, n_out, wo) == (type_o == 8 && n_in > 512 * O_Q8_SMEM_CH ? DenseTcLayout::split2 : DenseTcLayout::one);
 }
 #endif

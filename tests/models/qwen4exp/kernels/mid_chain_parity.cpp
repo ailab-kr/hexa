@@ -367,6 +367,10 @@ static int a3b_parity() {
             return a;
         };
         const bool out = margs(1, 0).out;
+        if (l.ty == K::kNativeI8Row && !out) {
+            std::printf("A3B INT8 output projection missing from the chain\n");
+            return 1;
+        }
         for (const int grid : {0, 2 * HV, 2 * HV - 1, 40, 24, 16}) {
             if (grid > sms || !K::mid_chain_supported(margs(1, grid))) { std::printf("  type %d grid %d: not supported\n", l.ty, grid); continue; }
             for (int T = 1; T <= TM; ++T) {
