@@ -273,6 +273,12 @@ For a fixed speed target, append `--beat-tps 480`. This replaces the 10% rule.
 Both B runs must exceed 480 tokens/s and beat their paired A runs. The same
 answer and timing checks apply. Record the threshold before starting the runs.
 
+Add `--require-faster-wall` to either rule to require shorter total elapsed
+time across the three segments in **each** pair (B1 vs A1 and B2 vs A2).
+A tie fails. The `faster_wall` array reports those two comparisons in order.
+This covers the entire request cycle including prompt processing. Measure
+first visible output separately with `tools.measure_visible_latency`.
+
 An explicit worker count adds elapsed seconds per request, nearest-rank p95 across
 all responses and exact answers per wall second. Request timing starts inside the
 worker, excluding the client queue. Wall time includes starting and draining the pool.

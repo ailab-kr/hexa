@@ -34,7 +34,7 @@ def validate(report, offset, count, code_only):
     return clock["tokens"], clock["milliseconds"], wall
 
 
-def compare(runs, beat_tps=None):
+def compare(runs, beat_tps=None, *, require_faster_wall=False):
     if beat_tps is not None and (type(beat_tps) not in (float, int) or not math.isfinite(beat_tps) or beat_tps <= 0):
         raise ValueError("expected a finite positive tokens/s target")
     first, second, third, last = runs
@@ -50,11 +50,16 @@ def compare(runs, beat_tps=None):
             parts.append(validate(report, *segment))
         tokens, ms, wall = map(sum, zip(*parts))
         totals.append(dict(tokens=tokens, milliseconds=ms, wall_seconds=wall, tokens_per_second=1000 * tokens / ms))
-    gains = [totals[b]["tokens_per_second"] / totals[a]["tokens_per_second"] - 1 for a, b in ((0, 1), (3, 2))]
+    pairs = ((0, 1), (3, 2))
+    gains = [totals[b]["tokens_per_second"] / totals[a]["tokens_per_second"] - 1 for a, b in pairs]
     result = dict(abba=totals, gain_percent=[100 * g for g in gains], passed=all(g >= 0.10 for g in gains))
     if beat_tps is not None:
         result.update(beat_tps=beat_tps, passed=all(g > 0 and totals[b]["tokens_per_second"] > beat_tps
                                                     for g, b in zip(gains, (1, 2), strict=True)))
+    if require_faster_wall:
+        # Check unrounded wall times in both orders. Faster generation can still cost more per request.
+        wins = [totals[b]["wall_seconds"] < totals[a]["wall_seconds"] for a, b in pairs]
+        result.update(faster_wall=wins, passed=result["passed"] and all(wins))
     return result
 
 
@@ -64,9 +69,12 @@ def main():
                         metavar=("CODE0", "CODE12", "MIXED52"), help="repeat in A B B A order")
     parser.add_argument("--beat-tps", type=float, help="require both candidates to beat this rate and their controls "
                         "instead of requiring 10 percent relative gain")
+    parser.add_argument("--require-faster-wall", action="store_true",
+                        help="also require lower total wall time for all 168 requests in both pairs")
     args = parser.parse_args()
     try:
-        result = compare([[json.loads(p.read_text(encoding="utf8")) for p in run] for run in args.run], args.beat_tps)
+        result = compare([[json.loads(p.read_text(encoding="utf8")) for p in run] for run in args.run],
+                         args.beat_tps, require_faster_wall=args.require_faster_wall)
     except (ValueError, KeyError, TypeError, AttributeError, OSError, OverflowError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2))

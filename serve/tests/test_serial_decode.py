@@ -19,6 +19,19 @@ def run(ms, wall):
 
 
 class SerialDecodeTests(unittest.TestCase):
+    def test_wall_time_must_fall_in_both_pairs_when_requested(self):
+        runs = [run(46, 11), run(39, 12), run(39, 10), run(46, 14)]
+        for target in (None, 500):
+            self.assertTrue(compare(runs, target)["passed"])
+            result = compare(runs, target, require_faster_wall=True)
+            self.assertEqual(result["faster_wall"], [False, True])
+            self.assertFalse(result["passed"])
+        runs[0] = run(46, 13)
+        self.assertTrue(compare(runs, 500, require_faster_wall=True)["passed"])
+        self.assertFalse(compare(runs, 520, require_faster_wall=True)["passed"])
+        runs[3] = run(46, 10)
+        self.assertFalse(compare(runs, 500, require_faster_wall=True)["passed"])
+
     def test_both_orders_must_pass(self):
         runs = [run(110, 10), run(100, 11), run(100, 12), run(110, 13)]
         self.assertTrue(compare(runs)["passed"])
