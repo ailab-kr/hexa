@@ -41,6 +41,10 @@ struct Chain {
         const int c = q + (NC - 1 - q) / Q * Q;   // its last chunk
         return CH == 8 ? 4 * c + h : 2 * (4 * c + h) + 1;
     }
+    // The chains end in odd lanes 17..31 at K=2048, and lanes 8..31 at K=4096.
+    static constexpr int kSums = 4 * Q;
+    __device__ static bool ends(int L) { return CH == 8 ? L >= 8 : L >= 16 && (L & 1); }
+    __device__ static int slot(int L) { return CH == 8 ? L - 8 : (L >> 1) - 8; }
     // shared-memory offset of lane run L's 16-byte chunk j: the chunks swizzled within the run, so a quarter warp's
     // reads of one chunk index fall in distinct banks
     __device__ static int chunk_off(int L, int j) { return L * CH * 16 + 16 * (j ^ (CH == 8 ? (L & 7) : ((L >> 1) & 3))); }
@@ -56,7 +60,7 @@ __global__ void __launch_bounds__(kRowsPerCta * 32) dense_sk_kernel(const uint8_
     constexpr int K = C::K, NB = C::NB, NBL = C::NBL;
     __shared__ __align__(16) int8_t codes[T][K];
     __shared__ float dsc[T][NB];
-    __shared__ float part[kRowsPerCta][T][32];
+    __shared__ float part[kRowsPerCta][T][C::kSums];
     const int tid = threadIdx.x, warp = tid >> 5, lane = tid & 31;
     // blockIdx.y: the window's tile of T columns (a column's dots and sums are its own: its bits do not depend on the tile)
     x += (size_t) blockIdx.y * T * NB * kQ81B;
@@ -126,16 +130,16 @@ __global__ void __launch_bounds__(kRowsPerCta * 32) dense_sk_kernel(const uint8_
         }
     }
 #pragma unroll
-    for (int t = 0; t < T; ++t) part[warp][t][lane] = acc[t];
+    for (int t = 0; t < T; ++t) if (C::ends(lane)) part[warp][t][C::slot(lane)] = acc[t];
     __syncwarp();
     if (lane < T) {   // the logical warps' sums: h = w(0, h) + w(1, h) + .., then (h0 + h1) + (h2 + h3)
         const float* pw = part[warp][lane];
         float h[4];
 #pragma unroll
         for (int hb = 0; hb < 4; ++hb) {
-            float v = pw[C::last(0, hb)];
+            float v = pw[C::slot(C::last(0, hb))];
 #pragma unroll
-            for (int q = 1; q < C::Q; ++q) v += pw[C::last(q, hb)];
+            for (int q = 1; q < C::Q; ++q) v += pw[C::slot(C::last(q, hb))];
             h[hb] = v;
         }
         y[(size_t) lane * n_out + row] = __fmul_rn((h[0] + h[1]) + (h[2] + h[3]), rscale);
