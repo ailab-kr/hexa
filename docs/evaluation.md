@@ -223,6 +223,22 @@ cases. Slice output matched 5/24 (18 wrong and one incomplete), compared with
 `sum([4, 8, 2, 16, 15][1::2])`. The selected values are 8 and 16, making 24.
 Agreement across languages alone would have accepted an incorrect result.
 
+### Isolate reasoning effort on Python questions
+
+Use identical token limits and keep the prompts, expected answers and decoding options fixed.
+The original defaults remain 32 output tokens and reasoning off. With `--effort default`
+the runner omits the reasoning field, which lets the server configuration decide.
+
+```sh
+python -m tools.evaluate_exact --port 8080 --model qwen4 --strict --code-only --count 12 --max-output-tokens 1024 --effort none --report off.json
+python -m tools.evaluate_exact --port 8080 --model qwen4 --strict --code-only --count 12 --max-output-tokens 1024 --effort low --report low.json
+```
+
+Repeat both with `--code-form indices` and new output paths. Use `--offset 12 --count 6`
+to check fresh lists. Each record is one exact answer. The wall clock includes all
+sequential requests and reasoning tokens. A longer token budget alone is a control,
+so compare effort levels at the same limit.
+
 ## Concurrent streaming retrieval
 
 Run these against the same loaded server. Every tenth request uses 400 rows. The rest use five.

@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -65,6 +66,15 @@ def evaluate(cases, ask):
                 rows=rows)
 
 
+def request_options(model, effort, limit, strict):
+    options = dict(model=model, temperature=0, seed=97, max_output_tokens=limit, script_filter="off")
+    if effort != "default":
+        options["reasoning"] = {"effort": effort}
+    if strict:
+        options["instructions"] = "Return only the requested value. Do not add a label, punctuation, Markdown or explanation."
+    return options
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", required=True, type=int)
@@ -72,17 +82,24 @@ def main():
     parser.add_argument("--offset", default=0, type=int)
     parser.add_argument("--count", default=3, type=int)
     parser.add_argument("--code-form", choices=("slice", "indices"), default="slice")
+    parser.add_argument("--effort", choices=("none", "low", "high", "default"), default="none",
+                        help="default leaves reasoning to the model configuration")
+    parser.add_argument("--max-output-tokens", type=int, default=32)
+    parser.add_argument("--code-only", action="store_true", help="run just Python output questions")
     parser.add_argument("--strict", action="store_true", help="add an explicit formatting instruction")
     parser.add_argument("--report", required=True, type=Path)
     args = parser.parse_args()
     if args.offset < 0 or args.count < 1 or not 1 <= args.port <= 65535 or args.report.exists():
         parser.error("use a nonnegative offset, positive count, valid port and fresh report file")
-    options = dict(model=args.model, temperature=0, seed=97, reasoning={"effort": "none"},
-                   max_output_tokens=32, script_filter="off")
-    if args.strict:
-        options["instructions"] = "Return only the requested value. Do not add a label, punctuation, Markdown or explanation."
+    if args.max_output_tokens < 1:
+        parser.error("use a positive output limit")
+    options = request_options(args.model, args.effort, args.max_output_tokens, args.strict)
     cases = list(fixtures(args.offset, args.count, args.code_form))
+    if args.code_only:
+        cases = [case for case in cases if case[1] == "code"]
+    start = time.perf_counter()
     report = evaluate(cases, lambda prompt: probe(args.port, dict(options, input=prompt)))
+    report["wall_seconds"] = time.perf_counter() - start
     report.update(code_form=args.code_form, options=options, offset=args.offset, count=args.count,
                   suite=hashlib.sha256(json.dumps([cases, options], sort_keys=True).encode()).hexdigest())
     with args.report.open("x", encoding="utf8") as out:

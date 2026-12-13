@@ -3,10 +3,20 @@ import ast
 import re
 import unittest
 
-from tools.evaluate_exact import PROMPTS, evaluate, fixtures, problems
+from tools.evaluate_exact import PROMPTS, evaluate, fixtures, problems, request_options
 
 
 class ExactTests(unittest.TestCase):
+    def test_effort_changes_only_reasoning(self):
+        off = request_options("qwen4", "none", 1024, True)
+        low = request_options("qwen4", "low", 1024, True)
+        default = request_options("qwen4", "default", 1024, True)
+        self.assertEqual(off, dict(default, reasoning={"effort": "none"}))
+        self.assertEqual(low, dict(default, reasoning={"effort": "low"}))
+        self.assertNotIn("reasoning", default)
+        self.assertEqual(default["max_output_tokens"], 1024)
+        self.assertNotIn("instructions", request_options("qwen4", "none", 32, False))
+
     def test_references(self):
         for i in range(256):
             math, field, code = problems(i)
