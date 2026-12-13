@@ -92,6 +92,18 @@ void Runtime::slot_window_begin(int b, SlotWin& w, int limit) {
             if (!w.from_sfx) w.n_neural = gr.kept;
         }
     }
+    // Row i-1 still verifies the proposed EOS at i. A mismatch emits the target's
+    // correction there, and a match stops generation. Neither uses row i or later.
+    if (T > 1 && bs.size() == 1 && sp.greedy && !is_tree && !w.from_sfx && !w.from_grammar && own > 0 &&
+        !(sl.guard && sl.guard->on())) {
+        for (int i = 1; i < T; ++i) {
+            if (std::find(o.eos_ids.begin(), o.eos_ids.end(), (int64_t) w.win[i]) != o.eos_ids.end()) {
+                T = w.T = i;
+                w.n_neural = i - 1;
+                break;
+            }
+        }
+    }
     w.win.resize((size_t) T);
     w.out.assign((size_t) T, -1);
     w.d = {};

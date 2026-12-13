@@ -235,6 +235,39 @@ tile test took 143.4 µs twice at the original shape and 145.4 and 141.2 µs
 with the wider stage. The latter did not consistently improve performance.
 The wider stage and an experimental smaller draft vocabulary are excluded.
 
+### Stopping verification at a proposed end token
+
+For a single slot, a greedy linear neural draft can include the end token
+(EOS) before its last position. If the draft proposes EOS at position i,
+the target still scores it in row i−1. A match ends the response. A mismatch
+emits the target's correction and invalidates the remaining draft. Skipping
+rows from i onward saves work in both cases. The draft cannot stop the request
+on its own. Tree, lookup, grammar-constrained and sampled paths are unchanged.
+
+Use serial-mixed throughout, with 675543d3 as A and the shortened windows
+as B. Repeat the 168-question serial test above with four warmups per start.
+Automatic placement yielded 6,694 expert slots on A and 6,695 on B.
+The comparison includes that placement difference. All four runs generated 4,258 tokens each and scored 168/168.
+
+| Run | Decode ms | Decode tokens/s | Wall seconds |
+| --- | ---: | ---: | ---: |
+| A1 | 9,251.0 | 460.27 | 23.046 |
+| B1 | 8,837.2 | 481.83 | 22.612 |
+| B2 | 8,868.1 | 480.15 | 22.716 |
+| A2 | 9,205.2 | 462.56 | 23.084 |
+
+Both B runs exceeded 480 tokens/s. Pooled decode rose from 461.42 to 480.99 tokens/s
+(+4.24%). Total wall time for two runs fell from 46.13 to 45.33 seconds.
+These rates measure short answers, with one request in flight. The mixed
+72-question subset alone ran at 458.26 and 457.11 tokens/s on B. Longer answers
+amortize the final window over more tokens.
+
+All four runs also passed 72/72 separate index questions and 6/8 long
+outputs. Both Spanish answers still included Markdown fences. One correct Japanese
+response used 312 generated tokens on A and 322 on B.
+Matching final answers on these tests does not imply identical internal
+token sequences or parity with BF16.
+
 ### Optional batch preset for four independent requests
 
 Copy [the batch JSON](configuration/qwen4-35b-5070ti-batch.json) beside the NVFP4 pack
