@@ -256,6 +256,7 @@ class Live(unittest.TestCase):
         options = {"model": os.environ["HEXA_REPLAY_MODEL"], "temperature": 0, "seed": 97,
                    "max_output_tokens": 256, "reasoning": {"effort": "none"}, "script_filter": "off"}
         suite = hashlib.sha256(json.dumps([CASES, CHECKS, options, quick], sort_keys=True).encode()).hexdigest()
+        answers_path = os.getenv("HEXA_REPLAY_ANSWERS")
         report = os.getenv("HEXA_REPLAY_REPORT")
         reference = os.getenv("HEXA_REPLAY_REFERENCE")
         baseline = os.getenv("HEXA_REPLAY_BASELINE")
@@ -307,6 +308,12 @@ class Live(unittest.TestCase):
             with Path(report).open("x", encoding="utf-8") as out:
                 print(summary, file=out)
         print(summary, flush=True)
+        if answers_path:
+            answers = {key: extract(reply)[0] for (key, _, expected), reply in zip(CASES, rounds[0])
+                       if expected is None}
+            if all(answers.values()):
+                with Path(answers_path).open("x", encoding="utf-8") as out:
+                    json.dump(answers, out, ensure_ascii=False)
         if not quick:
             with self.subTest(check="additional answers"):
                 self.assertFalse(result["checks"]["errors"])
