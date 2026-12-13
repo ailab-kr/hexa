@@ -91,6 +91,13 @@ class BenchFlags(unittest.TestCase):
         self.assertNotIn("-p", cmd)
         self.assertEqual(cmd[cmd.index("--vram-reserve-mib") + 1], "-1")
 
+    def test_token_ids_are_bench_only_and_require_json(self):
+        self.assertNotIn("--token-ids", self.command("-o", "json", "--token-ids"))
+        result = subprocess.run([str(BENCH), "--model", "m.basalt", "--token-ids", "--print-command"],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--token-ids requires -o json", result.stderr)
+
     def test_seed_is_the_benchs_and_is_not_passed_to_the_engine(self):
         cmd = self.command("--seed", "7")
         self.assertNotIn("--seed", cmd)

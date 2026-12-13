@@ -16,6 +16,7 @@
 #include <thread>
 #include <cmath>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -127,14 +128,45 @@ bool Engine::start(const std::string& engine_bin, const std::vector<std::string>
     return false;
 }
 
-bool Engine::request(const std::string& keys, long long max_new, const std::vector<int64_t>& ids, Done& d) {
+// Capture only on request. GEN sends one T per token, BGEN can pack several into one BT.
+static bool capture_tokens(const std::string& line, std::vector<int32_t>& ids, Done& d) {
+    const char* pos = line.data() + (line[0] == 'T' ? 2 : 5);
+    const char* end = line.data() + line.size();
+    if (end > pos && end[-1] == '\r') --end;
+    const size_t before = ids.size();
+    while (pos < end) {
+        if (*pos == ' ') { ++pos; continue; }
+        int32_t id;
+        const auto [next, ec] = std::from_chars(pos, end, id);
+        if (ec != std::errc{} || id < 0 || (next != end && *next != ' ')) {
+            d.err = "invalid output token id";
+            return false;
+        }
+        ids.push_back(id);
+        pos = next;
+    }
+    if (ids.size() == before) { d.err = "empty token line"; return false; }
+    return true;
+}
+
+static bool finish_request(Done& d, const std::vector<int32_t>* token_ids) {
+    if (token_ids && (long long) token_ids->size() != d.generated) {
+        d.err = "received " + std::to_string(token_ids->size()) + " token IDs, expected " + std::to_string(d.generated);
+        return false;
+    }
+    d.ok = true;
+    return true;
+}
+
+bool Engine::request(const std::string& keys, long long max_new, const std::vector<int64_t>& ids, Done& d,
+                     std::vector<int32_t>* token_ids) {
     d = Done{};
     // a continuous engine (INFO continuous=1) runs every request in a slot, a lone one too: the bench measures that path
     const auto it = info.find("continuous");
     // (a scoring request, the quality suite's or the KLD gate's, stays a GEN: the engine scores only the solo session, whose
     // windows give a slot's bits)
     if (it != info.end() && it->second == "1" && keys.find(" score=") == std::string::npos && keys.find(" ppl") == std::string::npos)
-        return slot_request(keys, max_new, ids, d);
+        return slot_request(keys, max_new, ids, d, token_ids);
     std::string msg = "GEN " + std::to_string(max_new) + keys + " ";
     msg.reserve(msg.size() + ids.size() * 7 + 2);
     for (size_t i = 0; i < ids.size(); ++i) {
@@ -142,12 +174,14 @@ bool Engine::request(const std::string& keys, long long max_new, const std::vect
         msg += std::to_string(ids[i]);
     }
     msg += '\n';
+    if (token_ids) token_ids->clear();
     const auto t0 = Clock::now();
     if (!write_all(msg)) { d.err = "the engine closed its input"; return false; }
     std::string line;
     while (read_line(line)) {
         if (line.rfind("T ", 0) == 0) {
             if (d.first_token_s < 0) d.first_token_s = secs(t0, Clock::now());
+            if (token_ids && !capture_tokens(line, *token_ids, d)) return false;
         } else if (line.rfind("DONE", 0) == 0) {
             d.wall_s = secs(t0, Clock::now());
             std::istringstream is(line);
@@ -165,8 +199,7 @@ bool Engine::request(const std::string& keys, long long max_new, const std::vect
             if (f.size() > 8) d.reused = std::atoll(f[8].c_str());
             if (f.size() > 10) { d.hits = std::atoll(f[9].c_str()); d.lookups = std::atoll(f[10].c_str()); }
             if (f.size() > 14) d.read_n = std::atoll(f[14].c_str());
-            d.ok = true;
-            return true;
+            return finish_request(d, token_ids);
         } else if (line.rfind("ERR", 0) == 0) {
             d.err = line;
             return false;
@@ -178,13 +211,15 @@ bool Engine::request(const std::string& keys, long long max_new, const std::vect
 
 // The request in slot 0 (BGEN): its prompt read and first token until BADM, then its windows until BDONE <slot> <n> <finish>
 // <ms> <accepted> <offered> <windows>, whose time is the decode's (from the admission on).
-bool Engine::slot_request(const std::string& keys, long long max_new, const std::vector<int64_t>& ids, Done& d) {
+bool Engine::slot_request(const std::string& keys, long long max_new, const std::vector<int64_t>& ids, Done& d,
+                          std::vector<int32_t>* token_ids) {
     std::string msg = "BGEN 0 " + std::to_string(max_new) + keys + " ";
     for (size_t i = 0; i < ids.size(); ++i) {
         if (i) msg += ',';
         msg += std::to_string(ids[i]);
     }
     msg += '\n';
+    if (token_ids) token_ids->clear();
     const auto t0 = Clock::now();
     if (!write_all(msg)) { d.err = "the engine closed its input"; return false; }
     std::string line;
@@ -192,6 +227,7 @@ bool Engine::slot_request(const std::string& keys, long long max_new, const std:
     while (read_line(line)) {
         if (line.rfind("BT 0 ", 0) == 0 || line.rfind("T ", 0) == 0) {
             if (d.first_token_s < 0) d.first_token_s = secs(t0, Clock::now());
+            if (token_ids && !capture_tokens(line, *token_ids, d)) return false;
         } else if (line.rfind("PP ", 0) == 0) {   // PP <read> <total> <ms> <tok/s>: the read's own time, as DONE gives it
             std::istringstream is(line.substr(3));
             long long read = 0, total = 0;
@@ -203,8 +239,7 @@ bool Engine::slot_request(const std::string& keys, long long max_new, const std:
                 d.wall_s = secs(t0, Clock::now());
                 d.generated = 1;
                 d.finish = "length";
-                d.ok = true;
-                return true;
+                return finish_request(d, token_ids);
             }
         } else if (line.rfind("BDONE 0 ", 0) == 0) {
             d.wall_s = secs(t0, Clock::now());
@@ -217,8 +252,7 @@ bool Engine::slot_request(const std::string& keys, long long max_new, const std:
             d.decode_ms = std::atof(f[4].c_str());
             d.accepted = std::atoll(f[5].c_str());
             d.offered = std::atoll(f[6].c_str());
-            d.ok = true;
-            return true;
+            return finish_request(d, token_ids);
         } else if (line.rfind("ERR", 0) == 0) {
             d.err = line;
             return false;

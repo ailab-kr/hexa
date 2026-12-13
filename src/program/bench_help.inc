@@ -61,4 +61,5 @@
     "                     driver, clocks, model, expert tiers, engine arguments, lossy flags\n" \
     "  --power-label W    the power limit to print, instead of the one read from the GPU\n" \
     "  --logs DIR         keep the engine log, the draft log and the quality rows there\n" \
+    "  --token-ids        include generated token IDs in each decode result (-o json only)\n" \
     "  --no-windows       do not ask the engine for the per-window log (no window statistics)\n"

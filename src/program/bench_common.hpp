@@ -138,6 +138,7 @@ struct Result {
     Done d;
     int sm_mhz = -1, mem_mhz = -1;
     WinStats win;
+    std::vector<int32_t> token_ids;
 };
 
 inline double tok_s(const Done& d) { return d.decode_ms > 0 ? (double) d.generated / (d.decode_ms / 1000.0) : 0.0; }

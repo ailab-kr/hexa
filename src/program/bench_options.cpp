@@ -101,6 +101,7 @@ bool parse_args(int argc, char** argv, Options& o, std::string& err) {
         else if (a == "--power-label") o.power_label = next("--power-label");
         else if (a == "--logs") o.logs = next("--logs");
         else if (a == "--kld-base") { o.kld_base = next("--kld-base"); o.quality_mod_set = true; }
+        else if (a == "--token-ids") o.token_ids = true;
         else if (a == "--no-windows") o.no_windows = true;
         else if (a == "-r") o.reps = std::atoi(next("-r").c_str());
         else if (a == "--seed") {
@@ -165,7 +166,7 @@ bool parse_args(int argc, char** argv, Options& o, std::string& err) {
         const char* bad = o.sel_decode || o.sel_prefill ? "-t / -p" : o.reps != 1 ? "-r"
                         : o.quality ? "--quality" : o.kld ? "--kld" : o.quality_mod_set ? "--quality / --kld options"
                         : !o.spec.empty() ? "--spec" : !o.engine.empty() ? "--engine"
-                        : o.seed ? "--seed" : o.no_windows ? "--no-windows"
+                        : o.token_ids ? "--token-ids" : o.seed ? "--seed" : o.no_windows ? "--no-windows"
                         : o.format != "md" ? "-o" : nullptr;   // engine flags (--set, others) are refused in main, which can ask the engine
         if (bad != nullptr) {
             err = std::string("--community runs the fixed preset: ") + bad + " would make the row incomparable";
@@ -177,6 +178,7 @@ bool parse_args(int argc, char** argv, Options& o, std::string& err) {
     }
     if (!o.community_dir.empty() && !o.community) { err = "--community-dir needs --community"; return false; }
     if (o.reps < 1) { err = "-r needs N >= 1"; return false; }
+    if (o.token_ids && o.format != "json") { err = "--token-ids requires -o json"; return false; }
     if (o.format != "md" && o.format != "json") { err = "-o takes md or json"; return false; }
     if (o.kld_chunks < 1 || o.kld_t < 1) { err = "--kld and --kld-t need values >= 1"; return false; }
     if (o.quality_top < 1 || o.quality_top > 256) { err = "--quality-top needs a value in 1..256"; return false; }

@@ -26,6 +26,19 @@ void check(bool ok, const std::string& what, const std::string& got = "") {
 // The stand-in: `--serve ok` logs a warning and an error line, then serves; `--serve die` logs an error line and exits;
 // `--serve lossy` starts as an engine with --route-tail-skip 7 does.
 int stand_in(const std::string& mode) {
+    if (mode == "ids") {
+        std::cout << "INFO batch_slots=1\nREADY 4096 stop\n" << std::flush;
+        for (std::string line; std::getline(std::cin, line);) {
+            if (line.rfind("QUIT", 0) == 0) break;
+            if (line.rfind("GEN ", 0) == 0) std::cout << "T 0\r\nT 42\nDONE 2 1 1 2 stop 0 0\n";
+            else if (line.rfind("BGEN 0 1 ", 0) == 0) std::cout << "T 3\nBADM 0 0\n";
+            else if (line.rfind("BGEN 0 2 ", 0) == 0) std::cout << "BT 0 3\nBDONE 0 2 stop 2 0 0 1\n";
+            else if (line.rfind("BGEN 0 3 ", 0) == 0) std::cout << "T 3\nBADM 0 1\nBT 0 0 248044\nBDONE 0 3 stop 2 1 1 1\n";
+            else std::cout << "BT 0 3 bogus\nBDONE 0 1 stop 2 0 0 1\n";
+            std::cout << std::flush;
+        }
+        return 0;
+    }
     if (mode == "silent") return 42;
     if (mode == "missing-dll") basalt::platform::hard_exit(static_cast<int>(0xC0000135u));
     if (mode == "lossy") {
@@ -64,6 +77,23 @@ int main(int argc, char** argv) {
 
     const std::string self = std::filesystem::absolute(argv[0]).string();
     const std::string dir = std::filesystem::temp_directory_path().string();
+    {
+        const std::string log = dir + "/engine_session_test_ids.log";
+        basalt::program::Engine e;
+        basalt::program::Done d;
+        std::string err;
+        std::vector<int32_t> ids;
+        check(e.start(self, {"ids"}, log, err), "token stand-in starts", err);
+        check(e.request("", 2, {1}, d, &ids) && ids == std::vector<int32_t>{0, 42}, "GEN captures zero and preserves order");
+        e.info["continuous"] = "1";
+        check(e.request("", 1, {1}, d, &ids) && ids == std::vector<int32_t>{3}, "admission resets the previous IDs");
+        check(e.request("", 3, {1}, d, &ids) && ids == std::vector<int32_t>{3, 0, 248044}, "slot combines T and packed BT");
+        check(e.request("", 2, {1}, d), "capture is opt-in");
+        check(!e.request("", 2, {1}, d, &ids) && !d.ok && !d.err.empty(), "missing output IDs fail capture");
+        check(!e.request("", 4, {1}, d, &ids) && !d.ok && !d.err.empty(), "malformed output IDs fail capture");
+        e.stop();
+        std::filesystem::remove(log);
+    }
     {
         const std::string log = dir + "/engine_session_test_ok.log";
         basalt::program::Engine e;

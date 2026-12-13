@@ -376,6 +376,12 @@ int bench_report(const Options& o, const std::vector<std::string>& args, std::ma
             } else {
                 j.key("tok_s"); j.num(tok_s(r.d));
                 j.key("tokens"); j.integer(r.d.generated);
+                if (o.token_ids) {
+                    j.key("token_ids");
+                    j.begin_arr();
+                    for (int32_t id : r.token_ids) j.integer(id);
+                    j.end_arr();
+                }
                 j.key("decode_ms"); j.num(r.d.decode_ms);
                 j.key("drafted"); j.integer(r.d.offered);
                 j.key("accepted"); j.integer(r.d.accepted);

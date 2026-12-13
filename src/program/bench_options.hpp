@@ -15,6 +15,7 @@ struct Options {
     std::string gpu, gpu_mode, gpu_share;   // --gpu, --gpu-mode, --gpu-share: the cards (gpu_select.hpp); one after -- wins
     std::vector<std::string> decode;     // -t: conv, struct, prose
     std::vector<long long> depths;       // -p: prefill depths in tokens
+    bool token_ids = false;
     bool sel_decode = false, sel_prefill = false;
     int reps = 1;
     bool kld = false, quality = false, smoke = false, no_windows = false, print_command = false;

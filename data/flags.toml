@@ -751,7 +751,10 @@ power-label.help = "the power limit to print, instead of the one read from the G
 power-label.doc = {default = "read from the GPU", text = "The power limit to print."}
 logs.flag = {value = "DIR", type = "string", section = "output"}
 logs.help = "keep the engine log, the draft log and the quality rows there"
-logs.doc = {default = "", text = "Logs, window stats, command printing."}
+logs.doc = {default = "", text = "Logs, window stats, command printing. With -o json, --token-ids includes the ordered token_ids of each decode for exact comparisons. The IDs reveal generated text."}
+token-ids.flag = {section = "output"}
+token-ids.help = "include generated token IDs in each decode result (-o json only)"
+token-ids.doc_in = "logs"
 no-windows.flag = {section = "output"}
 no-windows.help = "do not ask the engine for the per-window log (no window statistics)"
 no-windows.doc_in = "logs"

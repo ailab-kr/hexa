@@ -31,8 +31,10 @@ public:
                std::string& err);
 
     /// One GEN request. `keys` are the sampling keys, each with a leading space.
-    bool request(const std::string& keys, long long max_new, const std::vector<int64_t>& ids, Done& d);
-    bool slot_request(const std::string& keys, long long max_new, const std::vector<int64_t>& ids, Done& d);
+    bool request(const std::string& keys, long long max_new, const std::vector<int64_t>& ids, Done& d,
+                 std::vector<int32_t>* token_ids = nullptr);
+    bool slot_request(const std::string& keys, long long max_new, const std::vector<int64_t>& ids, Done& d,
+                      std::vector<int32_t>* token_ids = nullptr);
 
     /// Sends one command line and collects the reply lines up to and including the first that starts with
     /// `end_prefix`. False (with `err`) on an ERR line or when the engine exits first.
