@@ -72,7 +72,7 @@ bin/basalt serve --config models/qwen4-35b.json
 uv run --locked python -m tools.evaluate_replay qwen4 runs/first --save-answers
 ```
 
-For Python output questions, try the [Qwen4 coding preset](docs/models/qwen4-35b-a3b.md#python-output-tasks). It enables low reasoning effort when the request leaves the effort unset. Allow extra time and output tokens.
+For Python output questions, try the [Qwen4 coding preset](docs/models/qwen4-35b-a3b.md#python-output-tasks). It enables low reasoning effort when the request leaves the effort unset. For repeated short Python prompts, the [fast coding preset](docs/qwen4-code-speed.md) keeps low effort and changes which experts stay on the GPU.
 
 ## What Hexa changes
 

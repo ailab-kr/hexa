@@ -201,7 +201,8 @@ class Scoring(unittest.TestCase):
     def test_calibration_is_separate(self):
         groups = calibration_prompts()
         prompts = groups["general"] + groups["work"]
-        self.assertEqual(len(set(prompts)), 24)
+        prompts += groups["code"]
+        self.assertEqual(len(set(prompts)), 72)
         self.assertTrue(set(prompts).isdisjoint(prompt for _, prompt, _ in CASES + CHECKS))
         self.assertEqual(len(set(key for key, _, _ in CHECKS)), len(CHECKS))
 
@@ -321,9 +322,15 @@ class Calibrate(unittest.TestCase):
     def test_workload(self):
         port = int(os.getenv("HEXA_TEST_PORT", "8080"))
         group = os.environ["HEXA_CALIBRATE_GROUP"]
+        model = os.environ["HEXA_CALIBRATE_MODEL"]
+        if group == "code":
+            from tools.evaluate_exact import request_options
+            options = request_options(model, "low", 192, True)
+        else:
+            options = {"model": model, "temperature": 0, "seed": 97, "max_output_tokens": 150,
+                       "reasoning": {"effort": "none"}}
         for prompt in calibration_prompts()[group]:
-            body = {"model": os.environ["HEXA_CALIBRATE_MODEL"], "input": prompt, "temperature": 0,
-                    "seed": 97, "max_output_tokens": 150, "reasoning": {"effort": "none"}}
+            body = dict(options, input=prompt)
             req = Request(f"http://127.0.0.1:{port}/v1/responses", json.dumps(body).encode(),
                           {"Content-Type": "application/json"})
             with urlopen(req, timeout=120) as response:

@@ -64,6 +64,9 @@ All used an identical 1,024-token cap and strict output formatting. These are
 results for one family of short tasks with four translations per list. The general
 preset is unchanged.
 
+For repeated short Python questions, try the [fast coding preset](../qwen4-code-speed.md).
+It changes only the expert ranking. Keep the same reasoning effort and output budget.
+
 ### Why compare against BF16?
 
 Use the same 12 lists in four languages, first as `sum(xs[1::2])` and then as

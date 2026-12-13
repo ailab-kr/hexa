@@ -72,7 +72,7 @@ bin/basalt serve --config models/qwen4-35b.json
 uv run --locked python -m tools.evaluate_replay qwen4 runs/first --save-answers
 ```
 
-Python 실행 결과를 묻는 작업에는 [Qwen4 코드 전용 설정](docs/models/qwen4-35b-a3b.md#python-output-tasks)을 사용할 수 있습니다. 요청에 추론 단계를 지정하지 않으면 `low`를 적용합니다. 추론에 필요한 시간과 출력 토큰을 추가로 확보하세요.
+Python 실행 결과를 묻는 작업에는 [Qwen4 코드 전용 설정](docs/models/qwen4-35b-a3b.md#python-output-tasks)을 사용할 수 있습니다. 요청에 추론 단계를 지정하지 않으면 `low`를 적용합니다. 짧은 Python 질문을 자주 처리한다면 [고속 코드 설정](docs/qwen4-code-speed.md)을 사용해 보세요. 추론 수준을 유지하면서 GPU에 상주시킬 전문가의 우선순위를 바꿉니다.
 
 ## Hexa의 변경 사항
 

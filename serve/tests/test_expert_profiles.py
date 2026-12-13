@@ -1,4 +1,5 @@
 """Profile ranking, validation and replay configuration contracts."""
+import json
 import struct
 import unittest
 from pathlib import Path
@@ -47,6 +48,27 @@ class Profiles(unittest.TestCase):
         self.assertEqual(coding.reasoning_effort, "low")
         self.assertEqual(coding.max_running, normal.max_running)
         self.assertEqual(candidate, baseline)
+
+    def test_fast_code_profile(self):
+        from tools.evaluate_exact import fixtures
+
+        root = ROOT / "docs/configuration"
+        old = json.loads((root / "qwen4-35b-code.json").read_text())
+        path = root / "qwen4-35b-code-fast.json"
+        fast = json.loads(path.read_text())
+        old["engine"]["expert-profile"] = "docs/configuration/qwen4-35b-code.prof"
+        self.assertEqual(fast, old)
+        (_, _, words, _), = model_settings(build_parser(), ["--config", str(path)])
+        profile_path = words[words.index("--expert-profile") + 1]
+        self.assertEqual(read_profile((ROOT / profile_path).read_bytes())[0], (40, 256))
+        from serve.tests.test_replay import calibration_prompts
+
+        prompts = calibration_prompts()["code"]
+        self.assertEqual(len(prompts), 48)
+        programs = {p.split("\n", 1)[1] for p in prompts}
+        self.assertEqual(len(programs), 12)
+        for form in ("slice", "indices"):
+            self.assertTrue(programs.isdisjoint(c[3].split("\n", 1)[1] for c in fixtures(0, 41, form)))
 
     def test_batch_replay(self):
         path = ROOT / "docs/configuration/qwen4-replay-batch.json"
