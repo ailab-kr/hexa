@@ -1,8 +1,8 @@
-<h1 align="center"><img src="docs/brand/hexa.png" width="100%" alt="Hexa"></h1>
-<p align="center"><strong>Local LLM inference on NVIDIA Blackwell GPUs, with a focus on multilingual accuracy.</strong></p>
-<p align="center"><strong>English</strong> · <a href="README.ko.md">한국어</a> · <a href="docs/models/index.md">Models</a> · <a href="docs/configuration/index.md">Configuration</a> · <a href="CONTRIBUTING.md">Contributing</a> · Logo <a href="docs/brand/hexa-mark.svg">SVG</a> / <a href="docs/brand/hexa-mark.png">PNG</a></p>
+<h1 align="center"><img src="docs/brand/quantumai-hexa.png" width="100%" alt="Hexa by QuantumAI"></h1>
+<p align="center"><strong>Local LLM inference on NVIDIA Blackwell GPUs</strong></p>
+<p align="center"><strong>English</strong> · <a href="README.ko.md">한국어</a> · <a href="docs/models/index.md">Models</a> · <a href="docs/configuration/index.md">Configuration</a> · <a href="CONTRIBUTING.md">Contributing</a> · Logo <a href="docs/brand/quantumai-mark.svg">SVG</a> / <a href="docs/brand/quantumai-mark.png">PNG</a></p>
 
-Hexa serves language models on your own hardware through OpenAI-compatible and Anthropic-compatible endpoints. You can inspect requests in a browser, try the API without a GPU, and control how individual tokens are sampled.
+**Hexa** is an open-source inference engine from [QuantumAI](https://quantumai.kr/). Run models on your hardware, connect apps through OpenAI-compatible and Anthropic-compatible APIs, and [rerun the multilingual checks](docs/multilingual.md) to see how sampling settings affect accuracy and formatting.
 
 **Project status · Early development.** Hexa is a fork of [Basalt](https://github.com/jesdga95/basalt), which builds on [Strata](https://github.com/Niko1221/Strata). The name comes from the hexagonal columns found in cooling basalt. The native executable is still called `basalt` and model files keep their `.basalt` extension. Build from this repository to get Hexa's changes.
 

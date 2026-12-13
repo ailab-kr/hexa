@@ -1,6 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Hexa">
-  <path fill="#ffb75a" d="M32 2 58 17 32 32 6 17Z"/>
-  <path fill="#ff7436" d="M6 17 32 32V62L6 47Z"/>
-  <path fill="#df4923" d="M58 17 32 32V62L58 47Z"/>
-  <path fill="#11151a" d="M14 21.6 21 25.6V36L32 42.4 43 36V25.6L50 21.6V51.6L43 55.6V44.2L32 50.6 21 44.2V55.6L14 51.6Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -7 128 128" width="512" height="512" role="img" aria-labelledby="title">
+  <title id="title">Hexa</title>
+  <defs>
+    <linearGradient id="amber" x2="0" y2="1">
+      <stop stop-color="#ffe198"/>
+      <stop offset="1" stop-color="#ff812e"/>
+    </linearGradient>
+    <linearGradient id="blue" x2="0" y2="1">
+      <stop stop-color="#49d9ff"/>
+      <stop offset="1" stop-color="#2954da"/>
+    </linearGradient>
+    <linearGradient id="cyan" x2="0" y2="1">
+      <stop stop-color="#9bf2ff"/>
+      <stop offset="1" stop-color="#0a96ff"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#amber)" d="M64 3 105 25 64 45 23 25Z"/>
+  <path fill="url(#blue)" d="M16 30 38 41V59L64 69V91L38 81V112L16 100Z"/>
+  <path fill="url(#cyan)" d="M112 30 90 41V59L64 69V91L90 81V112L112 100Z"/>
 </svg>

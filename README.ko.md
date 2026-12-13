@@ -1,8 +1,8 @@
-<h1 align="center"><img src="docs/brand/hexa.png" width="100%" alt="Hexa"></h1>
-<p align="center"><strong>다국어 정확성을 우선하는 NVIDIA Blackwell GPU 기반 로컬 추론 엔진</strong></p>
-<p align="center"><a href="README.md">English</a> · <strong>한국어</strong> · <a href="docs/models/index.md">지원 모델</a> · <a href="docs/configuration/index.md">설정</a> · <a href="CONTRIBUTING.md">기여 안내</a> · 로고 <a href="docs/brand/hexa-mark.svg">SVG</a> / <a href="docs/brand/hexa-mark.png">PNG</a></p>
+<h1 align="center"><img src="docs/brand/quantumai-hexa.png" width="100%" alt="Hexa by QuantumAI"></h1>
+<p align="center"><strong>NVIDIA Blackwell GPU에서 실행하는 로컬 추론 엔진</strong></p>
+<p align="center"><a href="README.md">English</a> · <strong>한국어</strong> · <a href="docs/models/index.md">지원 모델</a> · <a href="docs/configuration/index.md">설정</a> · <a href="CONTRIBUTING.md">기여 안내</a> · 로고 <a href="docs/brand/quantumai-mark.svg">SVG</a> / <a href="docs/brand/quantumai-mark.png">PNG</a></p>
 
-Hexa(헥사)는 사용자 장비에서 언어 모델을 실행하고 OpenAI 및 Anthropic 호환 API를 제공합니다. 브라우저에서 요청을 확인하고, GPU 없이 앱 연동을 시험하고, 특정 토큰의 생성 확률을 조절할 수 있습니다.
+**Hexa(헥사)**는 [퀀텀아이](https://quantumai.kr/)가 개발하는 오픈소스 추론 엔진입니다. 내 장비에서 모델을 실행하고 OpenAI 및 Anthropic 호환 API로 앱을 연결할 수 있습니다. [다국어 공개 평가](docs/multilingual.md)에서 같은 입력으로 설정을 바꿔 가며 답변의 정확성과 형식이 어떻게 달라지는지 확인할 수 있습니다.
 
 **현재 개발 초기 단계입니다.** [Strata](https://github.com/Niko1221/Strata)에서 출발한 [Basalt](https://github.com/jesdga95/basalt)를 포크했습니다. 이름은 현무암질 용암이 식으면서 생기는 육각형 주상절리에서 따왔습니다. 호환성을 위해 실행 파일 이름은 `basalt`, 모델 파일 확장자는 `.basalt`로 유지합니다. Hexa의 변경 사항을 사용하려면 이 저장소의 소스를 빌드하세요.
 

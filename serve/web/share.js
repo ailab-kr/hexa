@@ -64,7 +64,7 @@ function drawBench(c,d){
  const W=1200,H=630,x=c.getContext("2d");
  cardTerrain(c);
  const L=72;
- if(d.markImg)x.drawImage(d.markImg,L,63,65,62);
+ if(d.markImg)x.drawImage(d.markImg,L,63,64,64);
  x.fillStyle="#E9ECEE";x.textBaseline="alphabetic";
  x.font='700 66px Geist';x.fillText("Hexa",L+92,118);
  x.font='500 36px Geist';x.fillStyle="#E9ECEE";x.fillText(d.model,L,196);
@@ -87,7 +87,7 @@ function drawBest(c,d){
  cardTerrain(c);
  // text (left zone)
  const L=72;
- if(d.markImg)x.drawImage(d.markImg,L,63,65,62);
+ if(d.markImg)x.drawImage(d.markImg,L,63,64,64);
  x.fillStyle="#E9ECEE";x.textBaseline="alphabetic";
  x.font='700 66px Geist';x.fillText("Hexa",L+92,118);x.fillStyle="#E9ECEE";
  x.font='500 40px Geist';x.fillStyle="#E9ECEE";x.fillText(d.model,L,214);
@@ -182,7 +182,7 @@ function drawSalty(c, d) {
    if (!i) { x.strokeStyle = "#2a3138"; x.lineWidth = 1; x.setLineDash([4, 4]); x.beginPath(); x.moveTo(L, y + 98.5); x.lineTo(R, y + 98.5); x.stroke(); x.setLineDash([]); } });
  }
  x.font = 'italic 400 16px Geist'; x.fillStyle = "#A7B0B8"; x.fillText(`“${p.flavor}”`, L, 534, R - L);
- if (d.markImg) x.drawImage(d.markImg, L, 560, 32, 31);
+ if (d.markImg) x.drawImage(d.markImg, L, 560, 32, 32);
  x.font = '700 30px Geist'; x.fillStyle = "#E9ECEE"; x.fillText("Hexa", L + 44, 587);
  // the build beside the wordmark, small and dim, on its baseline
  if (d.build) { const vx = L + 44 + x.measureText("Hexa").width + 14; x.font = '400 13px "Geist Mono"'; x.fillStyle = "#6B7682"; x.fillText(d.build, vx, 587); }
@@ -206,12 +206,9 @@ const BTShare = (function () {
   let host = null, blob = null, timer = 0, returnTo = null, lastPose = "";
   const saltyImgs = {};
 
-  // the mark without its tile, cropped to the columns
   async function markImage() {
-    const svg = (await (await fetch("web/mark.svg")).text()).replace(/<rect[^>]*rx="14"[^>]*\/>/, "")
-      .replace('viewBox="0 0 64 64" width="64" height="64"', 'viewBox="9.4 10.4 45.2 43.2" width="452" height="432"');
-    const img = new Image();
-    img.src = "data:image/svg+xml;base64," + btoa(svg);
+    const img = new Image(512, 512);
+    img.src = "web/mark.svg";
     await img.decode();
     return img;
   }
