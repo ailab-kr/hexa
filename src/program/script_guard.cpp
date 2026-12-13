@@ -41,6 +41,50 @@ constexpr ScriptRange kScriptRanges[] = {
     {0x20000u, 0x2EBEFu, kScriptCJK},       // CJK Extensions B-F
 };
 
+uint16_t script_of(uint32_t cp) {
+    for (const ScriptRange& r : kScriptRanges) {
+        if (cp >= r.lo && cp <= r.hi) return r.mask;
+    }
+    return 0;
+}
+
+int utf8_width(uint8_t lead) {
+    return lead < 0x80 ? 1 : lead < 0xC2 ? 0 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : lead <= 0xF4 ? 4 : 0;
+}
+
+bool continuation(uint8_t b) { return (b & 0xC0u) == 0x80u; }
+
+bool fragment(std::string_view bytes) {
+    if (continuation((uint8_t) bytes.front())) return true;
+    size_t i = bytes.size() - 1;
+    while (i > 0 && continuation((uint8_t) bytes[i])) --i;
+    return (size_t) utf8_width((uint8_t) bytes[i]) > bytes.size() - i;
+}
+
+// A prompt may begin or end partway through a character. Never carry a prefix across a turn boundary.
+struct PromptDecoder {
+    uint32_t cp = 0;
+    uint32_t minimum = 0;
+    int remaining = 0;
+
+    uint16_t scan(std::string_view bytes) {
+        uint16_t mask = 0;
+        for (unsigned char b : bytes) {
+            if (continuation(b)) {
+                if (remaining == 0) continue;
+                cp = (cp << 6) | (b & 0x3Fu);
+                if (--remaining == 0 && cp >= minimum) mask |= script_of(cp);
+            } else {
+                const int width = utf8_width(b);
+                remaining = width > 1 ? width - 1 : 0;
+                cp = b & (0x7Fu >> width);
+                minimum = width == 2 ? 0x80u : width == 3 ? 0x800u : 0x10000u;
+            }
+        }
+        return mask;
+    }
+};
+
 constexpr float kAutoPenalty = -10.0f;
 
 }  // namespace
@@ -65,44 +109,60 @@ uint16_t classify_utf8_scripts(std::string_view text) {
             mask |= kScriptHangul;
             continue;
         }
-        for (const ScriptRange& r : kScriptRanges) {
-            if (cp >= r.lo && cp <= r.hi) {
-                mask |= r.mask;
-                break;
-            }
-        }
+        mask |= script_of(cp);
     }
     return mask;
 }
 
+void ScriptVocab::reset(size_t size) {
+    scripts_.assign(size, 0);
+    prompt_codes_.assign(size, 0);
+    fragments_.clear();
+    bias_cache_.clear();
+}
+
+void ScriptVocab::add_token(size_t id, std::string_view bytes) {
+    if (bytes.empty()) return;
+    scripts_[id] = classify_utf8_scripts(bytes);
+    if (fragment(bytes)) {
+        prompt_codes_[id] = kFragment | (uint32_t) fragments_.size();
+        fragments_.emplace_back(bytes);
+    } else {
+        prompt_codes_[id] = scripts_[id];
+    }
+}
+
+void ScriptVocab::omit_end(int32_t id) {
+    if (id < 0 || (size_t) id >= scripts_.size()) return;
+    scripts_[(size_t) id] = 0;
+    prompt_codes_[(size_t) id] = 0;
+}
+
 void ScriptVocab::build(const std::vector<std::string>& token_bytes, const std::vector<int32_t>& end_ids) {
-    scripts_.assign(token_bytes.size(), 0);
-    for (size_t i = 0; i < token_bytes.size(); ++i) {
-        if (!token_bytes[i].empty()) scripts_[i] = classify_utf8_scripts(token_bytes[i]);
-    }
-    for (int32_t e : end_ids) {
-        if (e >= 0 && (size_t) e < scripts_.size()) scripts_[(size_t) e] = 0;
-    }
+    reset(token_bytes.size());
+    for (size_t i = 0; i < token_bytes.size(); ++i) add_token(i, token_bytes[i]);
+    for (int32_t e : end_ids) omit_end(e);
 }
 
 void ScriptVocab::build(const grammar::Vocab& vocab) {
-    const size_t n = vocab.size();
-    scripts_.assign(n, 0);
-    for (size_t i = 0; i < n; ++i) {
-        const std::string& b = vocab.bytes((int32_t) i);
-        if (!b.empty()) scripts_[i] = classify_utf8_scripts(b);
-    }
-    for (int32_t e : vocab.end_ids()) {
-        if (e >= 0 && (size_t) e < scripts_.size()) scripts_[(size_t) e] = 0;
-    }
+    reset(vocab.size());
+    for (size_t i = 0; i < vocab.size(); ++i) add_token(i, vocab.bytes((int32_t) i));
+    for (int32_t e : vocab.end_ids()) omit_end(e);
 }
 
 uint16_t ScriptVocab::prompt_scripts(const int64_t* ids, size_t n) const {
-    if (ids == nullptr || scripts_.empty()) return 0;
+    if (ids == nullptr || prompt_codes_.empty()) return 0;
     uint16_t mask = 0;
+    PromptDecoder decoder;
     for (size_t i = 0; i < n; ++i) {
-        const int64_t id = ids[i];
-        if (id >= 0 && (size_t) id < scripts_.size()) mask |= scripts_[(size_t) id];
+        const auto id = (uint64_t) ids[i];
+        const uint32_t code = id < prompt_codes_.size() ? prompt_codes_[(size_t) id] : 0;
+        if (code & kFragment) {
+            mask |= decoder.scan(fragments_[code & ~kFragment]);
+        } else {
+            decoder.remaining = 0;
+            mask |= (uint16_t) code;
+        }
     }
     return mask;
 }

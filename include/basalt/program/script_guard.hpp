@@ -53,7 +53,7 @@ public:
         return (id >= 0 && (size_t) id < scripts_.size()) ? scripts_[(size_t) id] : 0;
     }
 
-    /// Bitwise OR of ScriptMask bits across `ids[0..n)`.
+    /// Scripts of the prompt, including characters split across token boundaries.
     uint16_t prompt_scripts(const int64_t* ids, size_t n) const;
 
     /// Cached n_vocab bias vector (-inf for hard_ban, -10.0f for soft penalty on `banned_mask`; 0.0f elsewhere).
@@ -65,7 +65,15 @@ public:
 
 private:
     static constexpr size_t kMaxCachedBiases = 64;
-    std::vector<uint16_t> scripts_;
+    void reset(size_t size);
+    void add_token(size_t id, std::string_view bytes);
+    void omit_end(int32_t id);
+
+    std::vector<uint16_t> scripts_;  // generation keeps its original two-byte lookup
+    // Complete tokens store a script mask. Only boundary tokens need their bytes during prompt scanning.
+    static constexpr uint32_t kFragment = 1u << 31;
+    std::vector<uint32_t> prompt_codes_;
+    std::vector<std::string> fragments_;
     mutable std::mutex mu_;
     mutable std::unordered_map<uint32_t, std::shared_ptr<const std::vector<float>>> bias_cache_;
 };

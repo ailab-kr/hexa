@@ -24,6 +24,13 @@ Each prompt runs with `script_filter` set to both `off` and `auto`, temperature 
 
 The live test returns a failure for any non-exact answer. Offline CI tests the scorer and request handling. The 12 one-word choices, one mixed-script ID and two cross-script requests are diagnostics. They cannot estimate fluency or rank language quality. A script may be absent from the prompt and still be required in the answer. Keep the filter configurable.
 
+## Check the native script filter
+
+After building the CPU test target, run `ctest --test-dir <build-dir> -R "^script_guard_test$" --output-on-failure`.
+The test compares every Unicode scalar encoded as individual byte tokens with the same scalar in intact UTF-8.
+It also checks mixed token boundaries, end tokens and vocabulary replacement. This checks consistency within
+the supported script ranges. It does not evaluate translation or infer a target language from instructions.
+
 ## From report to fix
 
 Prioritize lost or corrupted output and reproducible regressions. Capture a failing case before changing one component. Check the affected language and a neighboring case that must remain unchanged. Include the smallest regression test and the before/after results in the pull request. For open-ended tasks, ask a fluent reviewer to document acceptable variants before scoring.

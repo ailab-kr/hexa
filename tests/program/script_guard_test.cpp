@@ -1,5 +1,6 @@
 // tests/program/script_guard_test.cpp - unit tests for Unicode script classification and ScriptGuard.
 #include "basalt/program/grammar/guard.hpp"
+#include "basalt/program/json_scan.hpp"
 #include "basalt/program/script_guard.hpp"
 
 #include <cmath>
@@ -53,6 +54,70 @@ void test_classify() {
     check((classify_utf8_scripts(split_hangul) & kScriptHangul) != 0, "split UTF-8 Hangul lead bytes detected");
     check(classify_utf8_scripts(split_yi) == 0, "split UTF-8 Yi lead bytes NOT flagged as Hangul");
     check(classify_utf8_scripts(split_emdash) == 0, "split UTF-8 em-dash lead bytes NOT flagged");
+}
+
+void test_byte_fallback() {
+    std::vector<std::string> bytes;
+    for (int i = 0; i < 256; ++i) bytes.emplace_back(1, (char) i);
+    ScriptVocab sv;
+    sv.build(bytes, {});
+    std::string text;
+    for (uint32_t cp = 0; cp <= 0x10FFFFu; ++cp) {
+        if (cp >= 0xD800u && cp <= 0xDFFFu) continue;
+        text.clear();
+        json::put_utf8(text, cp);
+        int64_t ids[4];
+        for (size_t i = 0; i < text.size(); ++i) ids[i] = (uint8_t) text[i];
+        if (sv.prompt_scripts(ids, text.size()) != classify_utf8_scripts(text)) {
+            std::fprintf(stderr, "FAIL: byte fallback differs at U+%04X\n", (unsigned) cp);
+            ++g_fail;
+            return;
+        }
+    }
+}
+
+void test_split_prompt() {
+    // Exercise every nonempty partition, including one token per UTF-8 byte.
+    for (const std::string text : {"한", "ア", "א", "ع", "Я", "ऋ", "ก", "中", "𠀀", "━", "😀"}) {
+        const auto expected = classify_utf8_scripts(text);
+        for (unsigned cuts = 0; cuts < (1u << (text.size() - 1)); ++cuts) {
+            std::vector<std::string> pieces;
+            std::vector<int64_t> ids;
+            size_t start = 0;
+            for (size_t i = 1; i <= text.size(); ++i) {
+                if (i == text.size() || (cuts & (1u << (i - 1)))) {
+                    ids.push_back((int64_t) pieces.size());
+                    pieces.push_back(text.substr(start, i - start));
+                    start = i;
+                }
+            }
+            ScriptVocab sv;
+            sv.build(pieces, {});
+            check(sv.prompt_scripts(ids.data(), ids.size()) == expected, "split prompt matches intact text");
+        }
+    }
+    ScriptVocab sv;
+    sv.build({"a\xED", "\x95\x9CЯ\xE3", "\x82\xA2!", "x", ""}, {4});
+    const int64_t mix[] = {0, 1, 2};
+    check(sv.prompt_scripts(mix, 3) == (kScriptHangul | kScriptCyrillic | kScriptKana), "mixed boundaries");
+    ScriptGuard g;
+    g.begin(CommonOptions::ScriptFilter::auto_mode, &sv, mix, 3);
+    check((g.banned_mask & (kScriptHangul | kScriptCyrillic | kScriptKana | kScriptCJK)) == 0,
+          "auto permits split prompt scripts and Kanji for Japanese");
+    check((g.banned_mask & kScriptArabic) != 0, "auto still guards absent scripts");
+    for (int64_t gap : {-1, 3, 4, 100}) {
+        const int64_t ids[] = {0, gap, 1};
+        check(sv.prompt_scripts(ids, 3) == kScriptCyrillic, "do not join across text, end or invalid ids");
+    }
+    // Rebuilding from the grammar vocabulary must drop cached penalties and end-token fragments.
+    auto old = sv.bias(kScriptCyrillic, false);
+    check((*old)[1] < 0, "original vocabulary penalty");
+    sv.build(grammar::Vocab({"\xD0", "\xAF", "\xD0"}, {2}));
+    check(sv.prompt_scripts(mix, 2) == kScriptCyrillic, "grammar vocabulary split pair");
+    const int64_t end[] = {2, 1};
+    check(sv.prompt_scripts(end, 2) == 0, "end token cannot start a character");
+    const auto fresh = sv.bias(kScriptCyrillic, false);
+    check(fresh->size() == 3 && (*fresh)[1] == 0 && (*old)[1] < 0, "rebuilt vocabulary has a fresh bias cache");
 }
 
 void test_decode_pack_bytes() {
@@ -221,6 +286,8 @@ void test_vocab_and_guard() {
 int main() {
     test_defaults();
     test_classify();
+    test_byte_fallback();
+    test_split_prompt();
     test_decode_pack_bytes();
     test_vocab_and_guard();
     if (g_fail == 0) std::printf("script_guard_test: all passed\n");
