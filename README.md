@@ -1,8 +1,8 @@
-<h1 align="center"><img src="docs/brand/quantumai-hexa.png" width="100%" alt="Hexa by QuantumAI"></h1>
+<h1 align="center"><img src="docs/brand/ailab-hexa.png" width="100%" alt="Hexa by ailab-kr"></h1>
 <p align="center"><strong>Local LLM inference on NVIDIA Blackwell GPUs</strong></p>
-<p align="center"><strong>English</strong> · <a href="README.ko.md">한국어</a> · <a href="docs/models/index.md">Models</a> · <a href="docs/configuration/index.md">Configuration</a> · <a href="CONTRIBUTING.md">Contributing</a> · Logo <a href="docs/brand/quantumai-mark.svg">SVG</a> / <a href="docs/brand/quantumai-mark.png">PNG</a></p>
+<p align="center"><strong>English</strong> · <a href="README.ko.md">한국어</a> · <a href="docs/models/index.md">Models</a> · <a href="docs/configuration/index.md">Configuration</a> · <a href="CONTRIBUTING.md">Contributing</a> · Logo <a href="docs/brand/ailab-mark.svg">SVG</a> / <a href="docs/brand/ailab-mark.png">PNG</a></p>
 
-**Hexa** is an open-source inference engine from [QuantumAI](https://quantumai.kr/). Run models on your hardware, connect apps through OpenAI-compatible and Anthropic-compatible APIs, and [rerun the multilingual checks](docs/multilingual.md) to see how sampling settings affect accuracy and formatting.
+**Hexa** is an open-source inference engine from [ailab-kr](https://github.com/ailab-kr). Run models on your hardware, connect apps through OpenAI-compatible and Anthropic-compatible APIs, and [rerun the multilingual checks](docs/multilingual.md) to see how sampling settings affect accuracy and formatting.
 
 **Project status · Early development.** Hexa is a fork of [Basalt](https://github.com/jesdga95/basalt), which builds on [Strata](https://github.com/Niko1221/Strata). The name comes from the hexagonal columns found in cooling basalt. The native executable is still called `basalt` and model files keep their `.basalt` extension. Build from this repository to get Hexa's changes.
 

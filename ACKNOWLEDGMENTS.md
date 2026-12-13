@@ -2,8 +2,6 @@
 
 Hexa builds on [Basalt](https://github.com/jesdga95/basalt) and its predecessor, [Strata](https://github.com/Niko1221/Strata). We thank their contributors for the inference engine, serving infrastructure, and tests.
 
-The banner uses the [QuantumAI wordmark](https://quantumai.kr/assets/brand/logo_white.png) and the Hexa symbol.
-
 ## Upstream credits
 
 - **Code:** [Strata](https://github.com/Niko1221/Strata), the project Basalt forks (MIT); [Infernix](https://github.com/Wallawalla47/Infernix)
