@@ -170,6 +170,50 @@ partial case changed from unstable to `10` and the Spanish negation case changed
 `00` to unstable. Both runs failed calibration. Prefer serial comparisons for 9B.
 Do not choose the batch size by its score on this set.
 
+## Exact tasks across languages
+
+Use the same problem values in Korean, English, Japanese and Spanish. For each index
+the [runner](../tools/evaluate_exact.py) generates an arithmetic expression, a table
+lookup and a Python output question. Each group requires all four languages to
+match. Only completed answers count. Outer whitespace is stripped and Unicode is
+normalized to NFC. Case, punctuation, leading zeros and Markdown remain significant.
+A failed or incomplete request stays in the denominator as an error. The model's
+output is never executed.
+
+```sh
+python -m tools.evaluate_exact --model qwen4 --port 8080 --count 6 --report slice.json
+python -m tools.evaluate_exact --model qwen4 --port 8080 --count 6 --strict --report strict.json
+python -m tools.evaluate_exact --model qwen4 --port 8080 --count 6 --code-form indices --report indices.json
+python -m tools.evaluate_exact --model qwen4 --port 8080 --count 6 --code-form indices --strict --report both.json
+```
+
+The default expression sums every other element of a five-item list starting at
+index one. The equivalent form adds indices one and three directly. Both require
+the same answer. The two forms separate slice interpretation from addition. The
+optional system instruction requests a bare answer, with no changes to the scorer.
+Use a fresh output path for each trial. A nonzero exit means at least one case
+did not pass or the run failed. Reports contain synthetic answers. Use `--offset 6`
+for new problem values. Four translations of one question are correlated, so use
+paired counts to assess consistency and avoid treating them as independent trials.
+
+Initial Qwen4-35B-A3B NVFP4 check on indices 0 through 5, using the four-slot
+preset with reasoning disabled and sequential requests. Each cell counts exact answers.
+Each paired problem requires agreement with the answer in every language.
+
+| Expression | Extra instruction | Math / 24 | Field / 24 | Code / 24 | Paired / 18 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Slice | None | 24 | 21 | 0 | 9 |
+| Slice | Strict | 24 | 24 | 4 | 12 |
+| Indices | None | 24 | 21 | 1 | 9 |
+| Indices | Strict | 24 | 24 | 23 | 17 |
+
+In the plain indices condition, 16 additional code replies wrapped the correct
+integer in Markdown bold. They still failed the exact check. The plain slice and
+indices trials had seven and four incomplete replies respectively. Both strict
+conditions had zero incomplete replies. The difference between the strict code
+results warrants investigation of slice interpretation. These observations do
+not isolate a cause in the runtime, quantization or underlying model.
+
 ## Concurrent streaming retrieval
 
 Run these against the same loaded server. Every tenth request uses 400 rows. The rest use five.
