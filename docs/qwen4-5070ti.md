@@ -1,7 +1,7 @@
 # Qwen4-35B-A3B on one or two RTX 5070 Ti cards
 
 These optional configurations target the NVFP4 pack and short Python output questions.
-Both serial presets use one slot. The others use four. All use an 8,192-token context, int8 KV, low reasoning and a frozen
+All three serial presets use one slot. The others use four. All use an 8,192-token context, int8 KV, low reasoning and a frozen
 [code ranking](configuration/qwen4-35b-code.prof). Serial mixed uses its own ranking. Keep the rankings under
 `docs/configuration/` in the working directory. Copy the chosen JSON next to
 `Qwen4-35B-A3B-NVFP4.basalt` in `models/`. Start one server at a time from the repository root.
@@ -11,6 +11,7 @@ Both serial presets use one slot. The others use four. All use an 8,192-token co
 | One card | [1x](configuration/qwen4-35b-5070ti-1x.json) | Runs DFlash2 on GPU 0 with the model's automatic VRAM reserve |
 | One card, one request | [Serial](#single-request-generation) | More GPU experts and eight CPU workers for sequential generation |
 | One card, mixed prompts | [Serial mixed](#serial-generation-with-cuda-graphs) | One slot with a multilingual expert ranking |
+| One card, short independent requests | [Short](#short-independent-requests) | One slot, skip parking conversations under 256 tokens |
 | One card, independent tasks | [Batch](#optional-batch-preset-for-four-independent-requests) | Optimized for four concurrent requests with no conversation reuse |
 | Two cards, try first | [2x peer](configuration/qwen4-35b-5070ti-2x-peer.json) | GPU 0 runs all layers and DFlash2. GPU 1 computes additional experts and can help with long prompt reads |
 | Two cards, alternative | [2x split](configuration/qwen4-35b-5070ti-2x-split.json) | Divides layers and KV across GPUs by available memory and uses MTP because DFlash2 cannot run across a layer split |
@@ -288,6 +289,54 @@ Pooled decode improved from 479.35 to 492.70 tokens/s (+2.79%).
 Wall time fell from 45.24 to 44.91 seconds across both starts.
 One control also exceeded 480. Compare paired runs on the same inputs
 when evaluating the change.
+
+### Short independent requests
+
+Use [short](configuration/qwen4-35b-5070ti-short.json) for a sequence of
+unrelated questions with a single client. It changes just one setting in
+serial-mixed. The engine skips parking an outgoing conversation in RAM when
+it contains fewer than 256 tokens. The active conversation can still be
+continued. If you alternate between several short conversations, use
+serial-mixed to preserve reuse when returning to an earlier conversation.
+
+```sh
+bin/basalt serve --config models/qwen4-35b-5070ti-short.json
+```
+
+On 29dcbb30 we compared serial-mixed (A) and short (B) on the same 168
+questions. Each recorded start had four warmup questions. Other tuning
+experiments ran between A1 and B1 and between B1 and B2. The final pair
+ran consecutively. All four runs scored 168/168 with 4,258 generated tokens,
+72/72 on separate index questions and 6/8 on long outputs. Both Spanish
+answers still included Markdown fences.
+
+| Run | Decode tokens/s | Wall seconds |
+| --- | ---: | ---: |
+| A1 | 481.55 | 22.545 |
+| B1 | 481.19 | 20.926 |
+| B2 | 476.55 | 21.028 |
+| A2 | 480.25 | 22.686 |
+
+Total time fell from 45.23 to 41.95 seconds (7.24%).
+The 500 tokens/s goal was missed. Use this preset for its shorter request
+time. The decode rate alone excludes the cost of saving a conversation.
+
+For the final pair we also streamed 48 additional prompts after the timed
+suite, before the index and long-output checks. With the server running,
+use a different report path for each run.
+
+```sh
+python -m tools.measure_visible_latency --port 8080 --report visible.json
+```
+
+The clock starts before the HTTP request. It stops at the first nonblank
+answer text or the completed event, respectively. Reasoning events do not
+count as visible answers. Both starts returned all 48 correct answers.
+
+| Run | First text median / p95 (ms) | Completed median / p95 (ms) |
+| --- | ---: | ---: |
+| A2 | 129.0 / 140.7 | 133.4 / 144.6 |
+| B2 | 117.9 / 132.3 | 122.6 / 136.4 |
 
 ### Optional batch preset for four independent requests
 
