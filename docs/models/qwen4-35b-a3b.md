@@ -37,6 +37,9 @@ These measurements apply only to this workload. Check other devices and workload
 Keep the unassisted retrieval results separate from the example-assisted check.
 See [evaluation](../evaluation.md) for exact scoring, service thresholds and independent review.
 
+See the [GPU optimization log](../qwen4-gpu-log.md) for the RTX 5090 test plan,
+partial-residency experiments and the criteria for adopting a change.
+
 ## Python output tasks
 
 For short coding questions try the optional [coding configuration](../configuration/qwen4-35b-code.json).
