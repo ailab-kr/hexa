@@ -90,6 +90,33 @@ void copies_take_only_the_room_left() {
     CHECK(pick.experts == hottest);
 }
 
+// Full Qwen4-35B NVFP4 geometry. Model the two observed 16 GiB primary placements
+// and a second card with room just below, exactly at and above full unique coverage.
+void qwen4_35b_peer_boundary() {
+    constexpr int layers = 40, experts = 256;
+    constexpr uint64_t slot = (1769488ull + 255) / 256 * 256;
+    std::vector<LayerExpert> all;
+    for (int e = 0; e < experts; ++e)
+        for (int l = 0; l < layers; ++l) all.emplace_back(l, e);
+    for (int primary : {4992, 5952}) {
+        const auto holds = [primary](int l, int e) { return e * layers + l < primary; };
+        const auto d = peer_deal_list(all, holds, true);
+        const size_t missing = all.size() - primary;
+        CHECK(d.own == missing);
+        const auto bytes = unit_bytes(d, slot);
+        for (uint64_t room : {missing * slot - 1, missing * slot, (missing + 1) * slot}) {
+            const auto owner = basalt::model::deal_experts(bytes, {room}, {1.0});
+            const auto peer = peer_pick(d, owner, 0);
+            CHECK(peer.experts.size() == room / slot);
+            CHECK(peer.copies == (room / slot > missing ? 1 : 0));
+            std::set<LayerExpert> covered(all.begin(), all.begin() + primary);
+            covered.insert(peer.experts.begin(), peer.experts.end());
+            CHECK(covered.size() == all.size() - (room < missing * slot ? 1 : 0));
+            if (peer.copies == 1 && !peer.experts.empty()) CHECK(peer.experts.back() == all[primary - 1]);
+        }
+    }
+}
+
 void each_card_counts_its_own_copies() {
     const PeerDealList d = peer_deal_list(profile(), main_holds, true);
     const std::vector<int> owner = basalt::model::deal_experts(unit_bytes(d, 10), {40, 40}, {0.5, 0.5});
@@ -110,6 +137,7 @@ int main() {
     copies_alone_when_the_main_card_holds_every_expert();
     copies_take_only_the_room_left();
     each_card_counts_its_own_copies();
+    qwen4_35b_peer_boundary();
     if (failures) {
         std::fprintf(stderr, "peer_deal_test: %d check(s) failed\n", failures);
         return 1;
