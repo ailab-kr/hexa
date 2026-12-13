@@ -1,8 +1,8 @@
 # Qwen4-35B-A3B on one or two RTX 5070 Ti cards
 
 These optional configurations target the NVFP4 pack and short Python output questions.
-The serial preset uses one slot and the others use four. All use an 8,192-token context, int8 KV, low reasoning and the same frozen
-[code ranking](configuration/qwen4-35b-code.prof). Keep the ranking under
+Both serial presets use one slot. The others use four. All use an 8,192-token context, int8 KV, low reasoning and a frozen
+[code ranking](configuration/qwen4-35b-code.prof). Serial mixed uses its own ranking. Keep the rankings under
 `docs/configuration/` in the working directory. Copy the chosen JSON next to
 `Qwen4-35B-A3B-NVFP4.basalt` in `models/`. Start one server at a time from the repository root.
 
@@ -10,6 +10,7 @@ The serial preset uses one slot and the others use four. All use an 8,192-token 
 | --- | --- | --- |
 | One card | [1x](configuration/qwen4-35b-5070ti-1x.json) | Runs DFlash2 on GPU 0 with the model's automatic VRAM reserve |
 | One card, one request | [Serial](#single-request-generation) | More GPU experts and eight CPU workers for sequential generation |
+| One card, mixed prompts | [Serial mixed](#serial-generation-with-cuda-graphs) | One slot with a multilingual expert ranking |
 | One card, independent tasks | [Batch](#optional-batch-preset-for-four-independent-requests) | Optimized for four concurrent requests with no conversation reuse |
 | Two cards, try first | [2x peer](configuration/qwen4-35b-5070ti-2x-peer.json) | GPU 0 runs all layers and DFlash2. GPU 1 computes additional experts and can help with long prompt reads |
 | Two cards, alternative | [2x split](configuration/qwen4-35b-5070ti-2x-split.json) | Divides layers and KV across GPUs by available memory and uses MTP because DFlash2 cannot run across a layer split |
@@ -168,6 +169,71 @@ strict system instruction. The separate exact scores were 4/8 for 1x
 and 6/8 for serial on both starts. All mismatches were extra Markdown
 fences. The serial preset still added fences on both Spanish questions.
 These eight questions are excluded from the speed comparison.
+
+### Serial generation with CUDA Graphs
+
+For short multilingual code, arithmetic and field lookups, copy
+[serial-mixed](configuration/qwen4-35b-5070ti-serial-mixed.json) next to the pack
+and keep [its ranking](configuration/qwen4-35b-serial-mixed.prof) in the repository.
+It has the same one-slot limit, eight CPU workers and 512 MiB reserve as serial.
+
+```sh
+bin/basalt serve --config models/qwen4-35b-5070ti-serial-mixed.json
+```
+
+On this build **both** serial presets can reuse the DFlash2 CUDA graph for
+a single slot. The existing graph path checks available memory and context
+positions. Proposals with an explicit draw still use the solo bank.
+Look for `captured batch draft graph (count=1` in the engine log.
+The measured graph had 87 nodes. No driver clock or power override was used.
+
+Use the [ABBA commands](evaluation.md#measure-throughput-on-independent-exact-tasks)
+with `--beat-tps 480`. For A use the 3f3f512e serial setup (native source
+fabae35f). For B use this build and serial-mixed. Switching JSON alone on the
+new build does not recreate A. The same GPU, driver, CPU and pack were used
+as in the preceding experiment.
+
+| Start | Exact | Tokens | Decode seconds | Tokens/s | Wall seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A1 | 168/168 | 4260 | 9.7169 | 438.41 | 24.044 |
+| B1 | 168/168 | 4258 | 9.2090 | 462.37 | 23.093 |
+| B2 | 168/168 | 4258 | 9.1207 | 466.85 | 22.943 |
+| A2 | 168/168 | 4261 | 9.7026 | 439.16 | 23.846 |
+
+Both comparisons improved (+5.47% and +6.31%) but **neither passed 480**.
+Pooled generation rose from 438.79 to 464.60 tokens/s (+5.88%).
+Wall time fell 3.87%. The automatic expert cache held 6,692 entries on
+A1 and 6,695 on the other starts. Placement and token counts can change
+with available memory. These figures measure the combined changes.
+
+Two separate checks followed each timed run. The first repeated the eight
+long-output tasks above. The second used `--code-form indices --offset 1024
+--count 6` with the strict mixed settings.
+Every start scored 6/8 on long answers (extra fences on both Spanish
+prompts) and 72/72 on the additional mixed questions. No claims about
+other languages, arbitrary workloads or BF16 parity follow from these checks.
+
+#### Calibration and screening
+
+The ranking only controls placement. A calibration build passed an empty
+resident mask to `rank_learned_profile` in `serve/tier_profile.cpp` to sort
+by accumulated routing counts before using the original code ranking to
+break ties. The normal profile writer still prioritizes resident experts.
+Using the same model settings, start from the code ranking with adaptive
+placement, one slot, eight workers, 512 MiB VRAM reserve and 4096 MiB RAM
+reserve. Set a fresh absolute `expert-profile-save` path, set
+`expert-profile-save-every` to 0.1 and shut down cleanly after the strict
+low-effort runs. Use code-only offset/count 640/1, 600/12, 612/12 and then
+mixed 652/12. None of these 244 prompts appeared in the timed runs. They
+share task templates, so these results are workload-specific. Reuse the
+included file for comparisons as routing can vary between calibrations.
+
+Single-start screens on the 168 prompts measured 440.99 tokens/s with
+the previous serial setup, 446.17 with the new ranking alone and 449.54
+with that ranking plus a wider NVFP4 gate/up stage. The isolated eight-row
+tile test took 143.4 µs twice at the original shape and 145.4 and 141.2 µs
+with the wider stage. The latter did not consistently improve performance.
+The wider stage and an experimental smaller draft vocabulary are excluded.
 
 ### Optional batch preset for four independent requests
 

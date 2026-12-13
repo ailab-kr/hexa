@@ -342,6 +342,14 @@ bool Dflash2Drafter::retire_scratch(std::string& err) {
 
 bool Dflash2Drafter::draft(int sess, int32_t anchor, int64_t pos, cudaStream_t s, std::string& err,
                            const kernels::CandidateDraw* draw_in) {
+    // The one-slot Qwen4 block can replay the same fixed-shape draft graph
+    // as a batch of one. Draws still need the dedicated solo proposal bank.
+    if (df_batch_graph_on_ && draw_in == nullptr && sess == 0 && rings_.size() == 1 &&
+        n_embd_ == 2048 && c_.block == 8 && topk_scr_ != nullptr && vocab_map_.on()) {
+        const bool ok = draft_batch(&sess, &anchor, &pos, 1, s, err, nullptr);
+        batch_count_ = 0;   // take() reads slot zero, no batch ticket was issued
+        return ok;
+    }
     if (!retire_scratch(err)) return false;
     ++launch_gen_;
     batch_count_ = 0;
