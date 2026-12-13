@@ -71,6 +71,7 @@ class Engine:
 def run_slots(eng: Engine, jobs: list[tuple[int, str]], max_new: int) -> dict[int, list[int]]:
     toks: dict[int, list[int]] = {b: [] for b, _ in jobs}
     live: set[int] = set()
+    accepted = {b: 0 for b, _ in jobs}
 
     def handle(line: str, admitting: int) -> int | None:
         f = line.split()
@@ -79,9 +80,15 @@ def run_slots(eng: Engine, jobs: list[tuple[int, str]], max_new: int) -> dict[in
         if f[0] == "T" and admitting >= 0:
             toks[admitting].append(int(f[1]))
         elif f[0] == "BT":
-            toks[int(f[1])].extend(int(x) for x in f[2:])
+            b = int(f[1])
+            toks[b].extend(int(x) for x in f[2:])
+            # A BT line is one window. Its first pick needs no accepted draft.
+            accepted[b] += max(0, len(f) - 3)
         elif f[0] == "BDONE":
-            live.discard(int(f[1]))
+            b = int(f[1])
+            if int(f[5]) != accepted[b]:
+                raise AssertionError(f"slot {b} reported {f[5]} accepted drafts, emitted {accepted[b]} extra picks")
+            live.discard(b)
         elif f[0] == "BADM":
             b = int(f[1])
             if f[2] != "0":

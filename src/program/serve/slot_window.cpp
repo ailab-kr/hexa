@@ -300,7 +300,6 @@ bool Runtime::slot_window_accept(int b, SlotWin& w) {
         }
     }
     sl.drafts_offered += T - 1;
-    sl.drafts_accepted += std::max(0, emit_a);
     ++sl.windows;
     std::string line = emit_a >= 0 ? ("BT " + std::to_string(b)) : std::string();
     const char* fin = nullptr;
@@ -333,9 +332,13 @@ bool Runtime::slot_window_accept(int b, SlotWin& w) {
         ++sl.p;
         w.kept = 1;
     }
-    stats_window(b, T - 1, std::max(0, emit_a), emitted);
+    // Only extra emitted rows advance the sequence beyond its anchor. Matching
+    // drafts past EOS, cancellation or the length limit never enter the commit.
+    const int accepted = std::max(0, emitted - 1);
+    sl.drafts_accepted += accepted;
+    stats_window(b, T - 1, accepted, emitted);
     sl.n_dr = 0;
-    w.a = a;
+    w.a = accepted;
     w.line = line;
     w.fin = fin;
     w.want = fin == nullptr && s.max_window() > 1 ? drafts_ahead(T, s.max_window()) : 0;
