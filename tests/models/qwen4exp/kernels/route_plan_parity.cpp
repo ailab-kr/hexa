@@ -20,6 +20,47 @@
 
 using namespace basalt::kernels;
 
+// The two GPU paths share route_row. Check against known ranks too, so a shared bug cannot pass.
+// All eight winners occupy one lane, in every possible order. The last two rows exercise equal
+// probabilities within one lane and across lanes, including a tie at the selection boundary.
+static bool check_top8(cudaStream_t stream, float* logits, int32_t* ids, float* weights) {
+    constexpr int E = 256, K = 8, batch = kVerifyMaxT;
+    constexpr int permutations = 40320, across = permutations + 1, total = across + 1;
+    int order[K] = {0, 1, 2, 3, 4, 5, 6, 7};
+    std::vector<float> input(batch * E), got_w(batch * K);
+    std::vector<int32_t> expected(batch * K), got(batch * K);
+    int row = 0;
+    while (row < total) {
+        const int n = std::min(batch, total - row);
+        std::fill(input.begin(), input.end(), -128.0f);
+        for (int t = 0; t < n; ++t) {
+            const int r = row + t, lane = r % 32;
+            if (r == across) std::fill_n(input.data() + t * E, E, 0.0f);
+            for (int j = 0; j < K; ++j) {
+                const int id = r == across ? j : lane + order[j] * 32;
+                expected[t * K + j] = id;
+                input[t * E + id] = r >= permutations ? 0.0f : -float(j);
+            }
+            if (r < permutations) std::next_permutation(order, order + K);
+        }
+        if (cudaMemcpy(logits, input.data(), n * E * sizeof(float), cudaMemcpyHostToDevice) != cudaSuccess) return false;
+        native_router_multi(logits, ids, weights, n, E, K, stream, true);
+        if (cudaStreamSynchronize(stream) != cudaSuccess ||
+            cudaMemcpy(got.data(), ids, n * K * sizeof(int32_t), cudaMemcpyDeviceToHost) != cudaSuccess ||
+            cudaMemcpy(got_w.data(), weights, n * K * sizeof(float), cudaMemcpyDeviceToHost) != cudaSuccess) return false;
+        for (int i = 0; i < n * K; ++i) {
+            const int r = row + i / K;
+            if (got[i] != expected[i] || (r >= permutations && got_w[i] != 0.125f)) {
+                std::printf("route_plan_parity: bad top-8 row %d rank %d, got %d expected %d weight %g\n",
+                            r, i % K, got[i], expected[i], got_w[i]);
+                return false;
+            }
+        }
+        row += n;
+    }
+    return true;
+}
+
 int main() {
     int nd = 0;
     if (cudaGetDeviceCount(&nd) != cudaSuccess || nd < 1) {
@@ -47,6 +88,7 @@ int main() {
     cudaMalloc(&d_e0, 4);
     cudaMalloc(&d_e1, 4);
     const uint8_t* base = (const uint8_t*) (uintptr_t) 0x10000000ull;
+    if (!check_top8(s, d_l, d_i0, d_w0)) return 1;
     long bad = 0, windows = 0;
     for (int it = 0; it < 2000; ++it) {
         const bool big = it % 2 == 1;
