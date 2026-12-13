@@ -13,6 +13,13 @@ from tools import evaluate_replay
 
 
 class Regression(unittest.TestCase):
+    def test_service_thresholds(self):
+        check = evaluate_replay.service_checks
+        self.assertFalse(any(check({}).values()))
+        self.assertTrue(all(check(dict(concurrent_ratio=.95, p95_ratio=1.10)).values()))
+        self.assertFalse(check(dict(concurrent_ratio=148.66 / 189.92))["concurrent_throughput"])
+        self.assertFalse(check(dict(concurrent_ratio=1.2, p95_ratio=1.11))["concurrent_latency"])
+
     def test_bundle(self):
         expected = {prompt: text or key for key, prompt, text in replay.CASES + replay.CHECKS
                     + languages.CASES + languages.EXTRA + languages.TRANSFER}
@@ -44,10 +51,23 @@ class Regression(unittest.TestCase):
                     self.assertEqual(code, int(not summary["passed"]))
                     return summary
 
-                self.assertTrue(check("first")["passed"])
+                first = check("first")
+                self.assertTrue(first["passed"])
+                self.assertEqual(first["workloads"]["concurrent"]["requests"], 16)
+                self.assertEqual(first["workloads"]["concurrent"]["tokens"], 160)
                 base = Path(folder) / "first"
                 self.assertTrue(check("second", "--reference", str(base), "--baseline",
                                       str(base / "replay.json"), "--max-elapsed-ratio", "1000")["passed"])
+                # A passing solo score must not hide a concurrent slowdown.
+                ref = json.loads((base / "replay.json").read_text())
+                ref["workloads"]["concurrent"]["tokens_per_second"] = 1e12
+                slower = base / "service.json"
+                slower.write_text(json.dumps(ref))
+                result = check("service", "--profile", "service", "--baseline", str(slower),
+                               "--max-elapsed-ratio", "1000")
+                self.assertTrue(result["checks"]["replay"])
+                self.assertFalse(result["checks"]["concurrent_throughput"])
+                self.assertFalse(result["passed"])
                 expected[replay.CASES[-1][1]] = "wrong"
                 self.assertFalse(check("bad", "--quick")["passed"])
             finally:

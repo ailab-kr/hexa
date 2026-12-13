@@ -7,6 +7,14 @@ import subprocess
 import sys
 
 
+def service_checks(comparison):
+    """Incomplete or legacy timing evidence must never pass the service gates."""
+    throughput = comparison.get("concurrent_ratio")
+    latency = comparison.get("p95_ratio")
+    return {"concurrent_throughput": throughput is not None and throughput >= 0.95,
+            "concurrent_latency": latency is not None and 0 < latency <= 1.10}
+
+
 def run(args):
     root = args.output
     root.mkdir(parents=True, exist_ok=False)
@@ -32,12 +40,15 @@ def run(args):
     if args.judge_model:
         replay["HEXA_REPLAY_ANSWERS"] = str(root / "answers.json")
     check("replay", "replay", **replay)
-    summary = {"checks": status, "quick": args.quick, "speed_checked": bool(args.baseline),
+    summary = {"profile": args.profile, "checks": status, "quick": args.quick, "speed_checked": bool(args.baseline),
                "restart_checked": bool(args.reference)}
     if (root / "replay.json").is_file():
         report = json.loads((root / "replay.json").read_text(encoding="utf-8"))
         summary["timings"] = {k: report.get(k) for k in ("weighted_decode_tps", "total_seconds", "comparison")}
+        summary["workloads"] = report.get("workloads")
         if args.baseline:
+            if args.profile == "service":
+                status.update(service_checks(report.get("comparison", {})))
             ratio = report.get("comparison", {}).get("elapsed_ratio")
             status["wall_time"] = ratio is not None and ratio <= args.max_elapsed_ratio
     if not args.quick:
@@ -64,12 +75,16 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--quick", action="store_true")
+    parser.add_argument("--profile", choices=("replay", "service"), default="replay",
+                        help="service additionally requires concurrent throughput and p95 against a full baseline")
     parser.add_argument("--baseline", type=Path, help="speed baseline replay.json")
     parser.add_argument("--reference", type=Path, help="first candidate output directory")
     parser.add_argument("--max-elapsed-ratio", type=float, default=1.10)
     parser.add_argument("--judge-model")
     parser.add_argument("--judge-port", type=int)
     args = parser.parse_args()
+    if args.profile == "service" and (not args.baseline or args.quick):
+        parser.error("service requires a full run with --baseline")
     if bool(args.judge_model) != bool(args.judge_port):
         parser.error("supply both judge model and port")
     if not 0 < args.max_elapsed_ratio < float("inf"):

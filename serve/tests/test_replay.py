@@ -120,6 +120,31 @@ def score(rounds, *, quick=False):
     return scores
 
 
+def workload_metrics(rounds, workers, seconds, latencies):
+    """Aggregate concurrent responses over wall time. Never sum overlapping request durations."""
+    result = {}
+    for label, parallel in (("sequential", False), ("concurrent", True)):
+        indices = [i for i, count in enumerate(workers) if (count > 1) == parallel]
+        wall = sum(seconds[i] for i in indices)
+        durations = sorted(ms for i in indices for ms in latencies[i])
+        counts = []
+        for i in indices:
+            for reply in rounds[i]:
+                if extract(reply)[1] is not None:
+                    continue
+                timing = reply.get("timings")
+                n = timing.get("predicted_n") if isinstance(timing, dict) else None
+                if type(n) is int and n > 0:
+                    counts.append(n)
+        nrequests = sum(len(rounds[i]) for i in indices)
+        complete = len(counts) == nrequests and nrequests > 0 and positive(wall)
+        result[label] = dict(requests=nrequests, seconds=wall, timed=len(counts),
+                             tokens=sum(counts) if complete else None,
+                             tokens_per_second=sum(counts) / wall if complete else None,
+                             p95_ms=durations[math.ceil(.95 * nrequests) - 1] if nrequests else None)
+    return result
+
+
 def compare_speed(current, baseline):
     """A performance comparison needs the same workload and all sequential timing samples."""
     if current["suite"] != baseline.get("suite"):
@@ -129,8 +154,15 @@ def compare_speed(current, baseline):
                 or not positive(run.get("weighted_decode_tps")) or not positive(run.get("total_seconds"))
                 or run.get("issues")):
             raise ValueError("speed comparison needs complete responses, timings and elapsed time")
-    return {"decode_ratio": current["weighted_decode_tps"] / baseline["weighted_decode_tps"],
-            "elapsed_ratio": current["total_seconds"] / baseline["total_seconds"]}
+    ratios = {"decode_ratio": current["weighted_decode_tps"] / baseline["weighted_decode_tps"],
+              "elapsed_ratio": current["total_seconds"] / baseline["total_seconds"]}
+    if current.get("workers") and list(current["workers"]) == baseline.get("workers"):
+        a, b = (r.get("workloads", {}).get("concurrent", {}) for r in (current, baseline))
+        if a.get("requests") == b.get("requests") and positive(a.get("requests")):
+            for metric, key in (("tokens_per_second", "concurrent_ratio"), ("p95_ms", "p95_ratio")):
+                if positive(a.get(metric)) and positive(b.get(metric)):
+                    ratios[key] = a[metric] / b[metric]
+    return ratios
 
 
 def compare_reference(current, previous):
@@ -161,6 +193,23 @@ class Scoring(unittest.TestCase):
         self.assertEqual(check_answers(rows)["errors"], {"de": "wrong", "ko": "incomplete"})
         with self.assertRaises(ValueError):
             check_answers(rows[:-1])
+
+    def test_window_rates_and_latency(self):
+        reply = {"status": "completed", "timings": {"predicted_n": 20},
+                 "output": [{"type": "message", "content": [{"type": "output_text", "text": "ok"}]}]}
+        def summary(last):
+            return workload_metrics([[reply], [reply, last]], [1, 2], [1, 2], [[1000], [1600, 1900]])
+        stats = summary(reply)
+        self.assertEqual(stats["concurrent"]["tokens_per_second"], 20)
+        self.assertEqual(stats["concurrent"]["p95_ms"], 1900)
+        self.assertEqual(stats["sequential"]["requests"], 1)
+        for bad in (None, dict(reply, timings={}), dict(reply, status="incomplete")):
+            self.assertIsNone(summary(bad)["concurrent"]["tokens_per_second"])
+        run = dict(suite="a", weighted_decode_tps=200, weighted_samples=1, expected_samples=1,
+                   total_seconds=3, workers=[1, 2], workloads=stats)
+        self.assertEqual(compare_speed(run, run)["concurrent_ratio"], 1)
+        self.assertEqual(compare_speed(run, run)["p95_ratio"], 1)
+        self.assertNotIn("concurrent_ratio", compare_speed(run, dict(run, workers=[1, 4])))
 
     def test_speed_comparison_needs_complete_matching_runs(self):
         before = dict(suite="a", weighted_decode_tps=200, total_seconds=14, weighted_samples=12,
@@ -282,15 +331,23 @@ class Live(unittest.TestCase):
 
         warmup = request(CASES[-1])
         self.assertIsNone(extract(warmup)[1], "warm-up failed, check the local endpoint and model")
-        rounds, elapsed = [], []
+        def timed_request(case):
+            start = time.perf_counter()
+            reply = request(case)
+            return reply, (time.perf_counter() - start) * 1000
+
+        rounds, elapsed, latencies = [], [], []
         workers = (1, 1, 4) if quick else (1, 1, 1, 4, 4)
         for count in workers:
             start = time.perf_counter()
             with ThreadPoolExecutor(max_workers=count) as pool:
-                rounds.append(list(pool.map(request, CASES)))
+                batch = list(pool.map(timed_request, CASES))
             elapsed.append(time.perf_counter() - start)
+            rounds.append([reply for reply, _ in batch])
+            latencies.append([ms for _, ms in batch])
         result = score(rounds, quick=quick)
-        result.update(suite=suite, workers=workers, round_seconds=elapsed, total_seconds=sum(elapsed))
+        result.update(suite=suite, workers=workers, round_seconds=elapsed, total_seconds=sum(elapsed),
+                      request_ms=latencies, workloads=workload_metrics(rounds, workers, elapsed, latencies))
         if not quick:
             result["checks"] = check_answers([request(case) for case in CHECKS])
         if previous is not None:

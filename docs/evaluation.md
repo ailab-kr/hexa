@@ -42,6 +42,31 @@ It places decode expert computations on the CPU and can change answers.
 If comparing to a calibrated run, use the same expert profile in both copies. Compare a quick run
 only to another quick run. Missing baselines or references leave their checks unevaluated.
 
+## Measure concurrent service
+
+Collect a full baseline with the current runner. The [four-slot replay example](fast-replay.md#test-several-active-slots) is one candidate. Then start the candidate and run:
+
+```sh
+uv run --locked python -m tools.evaluate_replay qwen4 runs/service --profile service --baseline runs/base/replay.json
+```
+
+Add `--reference runs/service` with a fresh output path after restarting the
+candidate. Service mode retains the ordinary replay checks. It also requires at
+least 95% of baseline concurrent tokens per second and at most 110% of baseline
+concurrent p95 response time. A quick run or a missing baseline cannot certify
+service performance. Older reports without concurrent timings cannot pass these
+two gates. A baseline may fail text consistency and still supply speed evidence.
+
+The replay report groups responses under `workloads.sequential` and
+`workloads.concurrent`. Each rate divides the sum of generated tokens by the
+elapsed time of the corresponding rounds, including HTTP overhead. Missing
+token counts invalidate the rate. `request_ms` records each worker's elapsed
+time from starting its HTTP request through parsing the response, in case order.
+It includes server queueing and excludes waiting for an available client thread.
+The p95 uses nearest rank. For the 16 concurrent requests it equals the slowest
+response. Treat this as a screening test and repeat under sustained load before
+making a capacity claim. It does not measure time to first token.
+
 ## Optional fact review
 
 Add `--judge-model MODEL --judge-port PORT` for a second local Responses endpoint.
