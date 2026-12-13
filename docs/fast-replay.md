@@ -31,6 +31,17 @@ The tool averages ranks with equal weights. Ties use layer and expert order. It 
 
 Copy [qwen4-replay-fast.json](configuration/qwen4-replay-fast.json) next to the pack, set the model name and replace `expert-profile` with the absolute path to `combined.prof`. Start the server with that config. The ranking is read at startup. No adaptive swaps or writes to the profile occur during replay.
 
+## Check placement across restarts
+
+A fixed ranking controls **which** experts fit first. With `expert-cache` set to
+`auto`, the **number** of resident experts still depends on available GPU memory.
+Check the startup log for the expert cache slot count, and check for runtime cuts
+during prompt processing and KV growth. If replies drift after restart, test an
+explicit integer `expert-cache` under `engine` with room below the smallest
+observed capacity. The engine can refuse a count that does not fit. Keep the VRAM
+reserve and repeat both correctness and timing checks after changing the count.
+Use the [regression runner](evaluation.md) with a fresh reference for that count.
+
 ## Compare before adopting
 
 Use the [full replay check](replay.md) on the ordinary server first. Set the same model alias, context, KV format, drafter and memory reserves as the candidate. Record a baseline report. Run again with the calibrated configuration, then compare a fresh restart to the first calibrated report. Keep the number of slots in the report notes. Four clients submitting to a one-slot server queue behind one another.
