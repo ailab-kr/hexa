@@ -15,11 +15,19 @@ def canonical(data):
     return json.dumps(data, sort_keys=True, allow_nan=False)
 
 
-def validate(report, offset, count, code_only):
+def validate(report, offset, count, code_only, *, control=False):
     cases = [c for c in fixtures(offset, count) if not code_only or c[1] == "code"]
     options = request_options("qwen4-code", "low", 1024, True)
     suite = hashlib.sha256(canonical([cases, options]).encode()).hexdigest()
-    answers = iter(c[4] for c in cases)
+    if control:
+        # Controls may contain known misses. Recompute their grades from the
+        # response strings, never from the supplied status or aggregate score.
+        rows = report["rows"]
+        if len(rows) != len(cases) or any(not isinstance(r["actual"], str) for r in rows):
+            raise ValueError("missing control response")
+        answers = iter(r["actual"] for r in rows)
+    else:
+        answers = iter(c[4] for c in cases)
     expected = evaluate(cases, lambda _: (next(answers), None))
     wall = report["wall_seconds"]
     if type(wall) not in (int, float) or not math.isfinite(wall) or wall <= 0:
@@ -30,8 +38,42 @@ def validate(report, offset, count, code_only):
     if clock["missing"] or clock["milliseconds"] > wall * 1000 + len(cases) * 0.05:
         raise ValueError("invalid serial timing")
     if canonical(expected) != canonical(report):
-        raise ValueError("expected exact answers, matching settings and recomputed timings")
+        raise ValueError(f"unexpected answers, settings or timings at offset {offset}")
     return clock["tokens"], clock["milliseconds"], wall
+
+
+def compare_controls(runs, offset, *, require_same_lengths=False):
+    """Check an independent translated suite in ABBA order without pooling its timings."""
+    if type(offset) is not int or offset < max(start + count for start, count, _ in SEGMENTS):
+        raise ValueError("control offset must follow the primary suite")
+    a1, b1, b2, a2 = runs
+    seen = set()
+    responses = []
+    for run in (a1, b1, b2, a2):
+        rows = []
+        for report, (start, count, code_only) in zip(run, SEGMENTS, strict=True):
+            key = canonical(report)
+            if key in seen:
+                raise ValueError("duplicate control report")
+            seen.add(key)
+            validate(report, offset + start, count, code_only, control=True)
+            rows.extend(report["rows"])
+        responses.append(rows)
+    exact = [sum(row["status"] == "exact" for row in rows) for rows in responses]
+    unstable = regressions = fixes = lengths = 0
+    for a, b, c, d in zip(*responses, strict=True):
+        lengths += len({row["predicted_n"] for row in (a, b, c, d)}) > 1
+        if a["actual"] != d["actual"] or b["actual"] != c["actual"]:
+            unstable += 1
+        elif a["actual"] != b["actual"]:
+            if b["status"] == "exact":
+                fixes += 1
+            else:
+                # Also reject a changed wrong answer. Equal totals can mask drift.
+                regressions += 1
+    passed = not (unstable or regressions or (require_same_lengths and lengths))
+    return dict(offset=offset, exact=exact, unstable=unstable, regressions=regressions, fixes=fixes,
+                length_mismatches=lengths, passed=passed)
 
 
 def compare(runs, beat_tps=None, *, require_faster_wall=False, require_same_lengths=False):
@@ -82,11 +124,21 @@ def main():
                         help="also require lower total wall time for all 168 requests in both pairs")
     parser.add_argument("--require-same-lengths", action="store_true",
                         help="require the same generated token count per fixture across all four starts")
+    parser.add_argument("--control-offset", type=int, help="first fixture index of a separate 168-case control suite")
+    parser.add_argument("--control-run", action="append", nargs=3, type=Path, metavar=("CODE", "CODE_PLUS12", "MIXED_PLUS52"),
+                        help="repeat four times in the same ABBA order with --control-offset")
     args = parser.parse_args()
+    if (args.control_run is None) != (args.control_offset is None):
+        parser.error("supply both --control-offset and four --control-run triples")
     try:
         result = compare([[json.loads(p.read_text(encoding="utf8")) for p in run] for run in args.run],
                          args.beat_tps, require_faster_wall=args.require_faster_wall,
                          require_same_lengths=args.require_same_lengths)
+        if args.control_run:
+            controls = [[json.loads(p.read_text(encoding="utf8")) for p in run] for run in args.control_run]
+            result["control"] = compare_controls(controls, args.control_offset,
+                                                 require_same_lengths=args.require_same_lengths)
+            result["passed"] = result["passed"] and result["control"]["passed"]
     except (ValueError, KeyError, TypeError, AttributeError, OSError, OverflowError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2))

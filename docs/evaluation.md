@@ -269,6 +269,15 @@ and row totals, rejects duplicate reports and requires at least 10% faster
 generation in both pairs. The caller supplies the server order and configuration.
 Retain startup logs as evidence of the hardware, settings and restart order.
 
+To check for regressions on a separate suite with known misses, add
+`--control-offset 12000` and four `--control-run` triples in the same ABBA
+order. Each triple contains code reports for offsets 12000 and 12012 and a
+mixed report for 12052. The checker rebuilds the fixtures and grades, rejects
+changed answers across restarts and accepts a changed answer only when it
+becomes correct. It reports the four exact counts separately. Control timings
+never enter the primary speed calculation. The primary suite still requires
+168 exact answers on every run. `--require-same-lengths` applies to both suites.
+
 For a fixed speed target, append `--beat-tps 480`. This replaces the 10% rule.
 Both B runs must exceed 480 tokens/s and beat their paired A runs. The same
 answer and timing checks apply. Record the threshold before starting the runs.
