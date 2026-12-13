@@ -36,6 +36,15 @@ class Profiles(unittest.TestCase):
         with self.assertRaises(ValueError):
             merge([a])
 
+    def test_batch_replay(self):
+        path = ROOT / "docs/configuration/qwen4-replay-batch.json"
+        (args, _, words, _), = model_settings(build_parser(), ["--config", str(path)])
+        self.assertEqual(args.max_running, 4)
+        for flag in ("--reproducible", "--diag-tier-frozen", "--expert-cache", "--expert-profile"):
+            self.assertIn(flag, words)
+        self.assertNotIn("--deterministic", words)
+        self.assertNotIn("--diag-fixed-experts", words)
+
     def test_four_slot_diagnostic(self):
         path = ROOT / "docs/configuration/qwen4-deterministic.json"
         (args, _, words, _), = model_settings(build_parser(), ["--config", str(path)])

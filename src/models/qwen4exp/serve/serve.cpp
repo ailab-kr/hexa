@@ -75,18 +75,32 @@ int Engine::init_slots() {
     return 0;
 }
 
-// A card that keeps experts out of VRAM plans them on the host, so its windows hold at most a slot's draft rows: the
-// row counts one decoding slot's rounds take are captured at the start too, not by the first rounds after a prompt.
+// Host-planned windows can grow beyond one draft when requests overlap. In a frozen replay,
+// capturing those shapes on first use can displace experts after the first sequential request.
 void Engine::warm_host_planned_graphs() {
-    if (solo() || turns || ver.zero_doorbell() || !batch_spec || ver.max_t() < 2 || o.window_graph_bytes <= 0) return;
+    if (solo() || turns || ver.zero_doorbell() || !batch_spec || ver.max_t() < 2) return;
+    const bool replay = o.reproducible && o.diag_tier_frozen && !o.diag_fixed_experts &&
+                        stages.empty() && kv_floor > 0 && o.batch > 1 && xcache.segmented();
+    if (!replay && o.window_graph_bytes <= 0) return;
     const auto t0 = Clock::now();
     std::string err;
-    if (!graph_room(kHostPlannedWarmBytes, err)) {
+    if (!replay && !graph_room(kHostPlannedWarmBytes, err)) {
         basalt::log::warn("basalt serve", "batch window graphs: no room at the start (%s); they capture on first use", err.c_str());
         return;
     }
     int n = 0;
-    for (int R = 1; R <= std::min(S + 1, ver.max_t()); ++R) {
+    // Bound startup cost to four overlapping draft windows. Larger shapes retain lazy capture.
+    const int rows = std::min(ver.max_t(), (S + 1) * (replay ? std::min(o.batch, 4) : 1));
+    for (int R = 1; R <= rows; ++R) {
+        if (replay) {
+            size_t available = 0, total = 0;
+            const uint64_t keep = ((uint64_t) o.vram_reserve_mib << 20) + kGraphHeadroom;
+            if (basalt::core::gpu_mem_info(&available, &total) != cudaSuccess) {
+                (void) cudaGetLastError();
+                break;
+            }
+            if (available < keep + basalt::core::Verifier::kBatchGraphBytes) break;
+        }
         if (!ver.capture_batch_rows(R, err)) {
             basalt::log::warn("basalt serve", "batch window graphs: the %d-row window did not capture (%s); later row counts "
                                  "capture on first use", R, err.c_str());
@@ -94,7 +108,7 @@ void Engine::warm_host_planned_graphs() {
         }
         ++n;
     }
-    basalt::log::info("basalt serve", "batch window graphs: %d row counts of a decoding slot captured at the start in %.1f ms", n,
+    basalt::log::info("basalt serve", "batch window graphs: %d row counts captured at the start in %.1f ms", n,
                       std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
 }
 

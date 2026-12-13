@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "models": [
+    {
+      "alias": "qwen4",
+      "model": "model.basalt",
+      "kv": "int8",
+      "max-context": 8192,
+      "drafter": "dflash2"
+    }
+  ],
+  "engine": {
+    "vram-reserve-mib": 2300,
+    "ram-reserve-mib": 4096,
+    "max-running": 4,
+    "reproducible": true,
+    "adapt-swaps": 0,
+    "peer-adapt-swaps": 0,
+    "prefill-cpu-share": 0,
+    "expert-profile": "/absolute/path/to/combined.prof",
+    "diag-tier-frozen": true,
+    "expert-cache": 5100
+  },
+  "server": {
+    "port": 8080,
+    "host": "127.0.0.1"
+  }
+}

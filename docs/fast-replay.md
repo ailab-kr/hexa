@@ -42,6 +42,29 @@ observed capacity. The engine can refuse a count that does not fit. Keep the VRA
 reserve and repeat both correctness and timing checks after changing the count.
 Use the [regression runner](evaluation.md) with a fresh reference for that count.
 
+## Test several active slots
+
+The [four-slot example](configuration/qwen4-replay-batch.json) uses the same merged
+profile. Replace the model filename, profile path and expert count with values for
+your machine. The sample count of 5,100 is an experiment on a 16 GB card with
+Qwen4-35B-A3B NVFP4, DFlash2, int8 KV and 8,192 tokens per slot. There is no
+universal count for a given VRAM size. Leave room for all active slots and their
+KV growth. Compare to an ordinary server with the same slot count using
+[service checks](evaluation.md#measure-concurrent-service).
+
+On the single-GPU Qwen4 host-planned speculative path with elastic KV, combining
+`reproducible` and `diag-tier-frozen` prepares additional CUDA graphs at startup.
+This covers up to four overlapping draft windows, subject to the verifier's row
+limit and available memory. It trades startup time and GPU memory for fewer
+first-use graph allocations during concurrent requests. The CPU verification
+diagnostic (`diag-fixed-experts`) keeps its existing path.
+
+Inspect the startup row count and subsequent cache changes. Unprepared shapes
+can still be captured on demand. KV allocation can still reduce residency. Test
+both immediately after load and after restarting, since a repeat in an already
+warm process can miss an initial change. Recheck a sustained workload before
+deploying. This mode does not guarantee identical answers.
+
 ## Compare before adopting
 
 Use the [full replay check](replay.md) on the ordinary server first. Set the same model alias, context, KV format, drafter and memory reserves as the candidate. Record a baseline report. Run again with the calibrated configuration, then compare a fresh restart to the first calibrated report. Keep the number of slots in the report notes. Four clients submitting to a one-slot server queue behind one another.
