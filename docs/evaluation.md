@@ -143,6 +143,13 @@ qualified for automatic acceptance. Zero observed false acceptances in this smal
 does not establish reliability. This set informed rubric development, so validate future
 changes on fresh independently labelled examples before claiming a general improvement.
 
+Batch sensitivity was model dependent. In a separate local run, batch size eight
+reproduced all 32 serial 4B labels and the four controls. Wall time including startup
+was 23.2 s versus 32.8 s for serial on this host (one run each). For 9B, the Korean
+partial case changed from unstable to `10` and the Spanish negation case changed from
+`00` to unstable. Both runs failed calibration. Prefer serial comparisons for 9B.
+Do not choose the batch size by its score on this set.
+
 ## Concurrent streaming retrieval
 
 Run these against the same loaded server. Every tenth request uses 400 rows. The rest use five.
