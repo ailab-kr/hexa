@@ -41,7 +41,7 @@ class PreviewTests(unittest.TestCase):
                         names = t.getnames()
                         self.assertEqual(t.getmember(prefix + "/bin/basalt").mode, 0o755)
                 for name in ("README.ko.md", "tools/evaluate_load.py", "tools/evaluate_judge.py",
-                             "tools/evaluate_replay.py", "tools/judge_audit.py", "serve/tests/test_semantic.py"):
+                             "tools/evaluate_replay.py", "tools/judge_validation.py", "tools/judge_audit.py", "serve/tests/test_semantic.py"):
                     self.assertIn(prefix + "/" + name, names)
                 self.assertNotIn(prefix + "/serve/tests/private.json", names)
                 self.assertEqual(len(set(names)), len(names))

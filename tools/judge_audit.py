@@ -3,6 +3,8 @@ import hashlib
 import json
 from collections import Counter
 
+from tools.judge_validation import VALIDATION
+
 # Bits refer to the two propositions in serve.tests.test_semantic.FACTS, in order.
 # Each language covers every label twice. Partial support is insufficient.
 CASES = {
@@ -70,18 +72,18 @@ def metrics(rows):
         "false_accept", "false_reject", "unstable", "invalid")}
 
 
-def audit(score):
+def audit(score, panel=CASES):
     rows = []
-    for key, cases in CASES.items():
+    for key, cases in panel.items():
         for kind, label, text in cases:
             observed = score(key, text)
             rows.append(dict(language=key, kind=kind, expected=label, observed=observed))
     totals = metrics(rows)
     return dict(total=totals, languages={key: metrics([r for r in rows if r["language"] == key])
-                                         for key in CASES}, rows=rows,
+                                         for key in panel}, rows=rows,
                 passed=totals["total"] > 0 and totals["exact"] == totals["total"])
 
 
 def fingerprint(instruction, facts, controls):
-    payload = json.dumps([instruction, facts, controls, CASES], sort_keys=True).encode()
+    payload = json.dumps([instruction, facts, controls, CASES, VALIDATION], sort_keys=True).encode()
     return hashlib.sha256(payload).hexdigest()

@@ -8,6 +8,7 @@ from pathlib import Path
 from serve.tests.test_multilingual import probe
 from serve.tests.test_replay import CASES
 from tools.judge_audit import audit, fingerprint
+from tools.judge_validation import VALIDATION
 
 # Two independent, checkable propositions. No stylistic points.
 FACTS = {
@@ -68,7 +69,8 @@ def evaluate(answers, ask, *, candidate_ask=None):
     controls = [grade(key, text, ask) for key, text, _ in CONTROLS]
     valid = controls == [expected for _, _, expected in CONTROLS]
     review = audit(lambda key, text: grade(key, text, ask))
-    calibrated = valid and review["passed"]
+    validation = audit(lambda key, text: grade(key, text, ask), VALIDATION)
+    calibrated = valid and review["passed"] and validation["passed"]
     grades = {key: grade(key, answers[key], candidate_ask or ask) for key in FACTS} if calibrated else {}
     if not calibrated:
         status = "uncalibrated"
@@ -76,7 +78,7 @@ def evaluate(answers, ask, *, candidate_ask=None):
         status = "inconclusive"
     else:
         status = "pass" if all(value == "11" for value in grades.values()) else "missing_facts"
-    return {"controls": controls, "audit": review, "calibrated": calibrated, "grades": grades,
+    return {"controls": controls, "audit": review, "validation": validation, "calibrated": calibrated, "grades": grades,
             "status": status, "rubric": fingerprint(INSTRUCTION, FACTS, CONTROLS)}
 
 
@@ -89,7 +91,8 @@ class Scoring(unittest.TestCase):
     def test_reject_constant_and_allow_calibrated(self):
         self.assertFalse(evaluate({}, lambda _: "1")["calibrated"])
         from tools.judge_audit import CASES as audit_cases
-        labels = "".join(label for cases in audit_cases.values() for _, label, _ in cases)
+        labels = "".join(label for panel in (audit_cases, VALIDATION)
+                         for cases in panel.values() for _, label, _ in cases)
         votes = iter("1111110000000011" + "".join(bit * 2 for bit in labels) + "1" * 16)
         result = evaluate(dict.fromkeys(FACTS, "example"), lambda _: next(votes))
         self.assertEqual(result["grades"], dict.fromkeys(FACTS, "11"))
@@ -118,5 +121,6 @@ class Live(unittest.TestCase):
         result.update(model=model, answers={k: hashlib.sha256(v.encode()).hexdigest() for k, v in answers.items()})
         with path.open("x", encoding="utf-8") as out:
             json.dump(result, out, indent=2)
-        self.assertTrue(result["calibrated"], (result["controls"], result["audit"]["total"]))
+        self.assertTrue(result["calibrated"], (result["controls"], result["audit"]["total"],
+                                                result["validation"]["total"]))
         self.assertEqual(result["grades"], dict.fromkeys(FACTS, "11"))

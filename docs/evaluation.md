@@ -82,6 +82,15 @@ The four original controls are followed by a [32-case audit](../tools/judge_audi
 Every language has two examples of each target label (`00`, `01`, `10`, `11`). Cases include
 paraphrases, omissions, explicit negations, contradictions and instructions embedded in text.
 
+A [second panel](../tools/judge_validation.py) adds 16 fresh answers, one per
+two-bit outcome per language. The labels were fixed after the rubric was written
+and before the first validation run. The second panel uses the same topics and
+was authored in this project. It is a held-out wording check, not external certification.
+Keep validation results separate from development results. A failure on either
+panel suppresses all candidate grades. Inspect `validation.total`, `validation.languages`
+and `validation.rows` separately. Once a panel has influenced a prompt change,
+use new examples to evaluate generalization.
+
 Inspect `audit.total`, `audit.languages` and `audit.rows` in `judge.json`. Exact agreement
 requires both bits to match. A false acceptance gives full credit to a partial or wrong answer.
 A false rejection denies full credit to a complete answer. Unstable or invalid votes are
@@ -142,6 +151,12 @@ The 4B revision also abstained on one valid paraphrase. None of the three config
 qualified for automatic acceptance. Zero observed false acceptances in this small set
 does not establish reliability. This set informed rubric development, so validate future
 changes on fresh independently labelled examples before claiming a general improvement.
+
+On the separate 16-answer panel, serial 4B with the explicit rules matched 12 pairs.
+Three were unstable and one of 12 negatives got full credit. The English answer
+compared red and blue scattering without naming the scattering agent. This false
+acceptance did not appear in the 32 development cases with these rules. The
+validation labels and scoring prompt were left unchanged.
 
 Batch sensitivity was model dependent. In a separate local run, batch size eight
 reproduced all 32 serial 4B labels and the four controls. Wall time including startup

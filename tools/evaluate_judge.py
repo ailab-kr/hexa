@@ -6,6 +6,7 @@ from pathlib import Path
 
 from serve.tests.test_semantic import CONTROLS, FACTS, INSTRUCTION, evaluate, questions
 from tools.judge_audit import CASES
+from tools.judge_validation import VALIDATION
 
 
 def assess(answers, generate, batch_size):
@@ -24,6 +25,7 @@ def assess(answers, generate, batch_size):
     controls = [(key, text) for key, text, _ in CONTROLS]
     controls.extend((key, text) for key, cases in CASES.items() for _, _, text in cases)
     evidence = collect(controls)
+    evidence.update(collect((key, text) for key, cases in VALIDATION.items() for _, _, text in cases))
     candidates = None
 
     def ask_candidate(question):
@@ -87,7 +89,8 @@ def main():
     report.update(checkpoint=args.checkpoint.name, answers_sha256=hashlib.sha256(raw).hexdigest(),
                   gpu_gib=args.gpu_gib, torch=torch.__version__, transformers=transformers.__version__)
     args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
-    print(json.dumps(dict(status=report["status"], audit=report["audit"]["total"], grades=report["grades"])))
+    print(json.dumps(dict(status=report["status"], audit=report["audit"]["total"],
+                          validation=report["validation"]["total"], grades=report["grades"])))
     return {"pass": 0, "missing_facts": 1, "uncalibrated": 2, "inconclusive": 2}[report["status"]]
 
 
