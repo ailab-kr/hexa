@@ -1,0 +1,30 @@
+{
+  "general": [
+    "데이터베이스 색인이 어떻게 작동하는지 세 문장으로 설명하세요.",
+    "Describe a waterfall in three sentences.",
+    "海が青く見える理由を説明してください。",
+    "Describe tres usos de la energía solar.",
+    "Compare a network switch and a router in two sentences.",
+    "달의 공전과 자전을 설명하세요.",
+    "桜について三文で説明してください。",
+    "Explica cómo funciona el sonido."
+  ],
+  "work": [
+    "Convert 2026-04-09 to YYYYMMDD. Output just the number.",
+    "표에서 최고 수량의 품목명만 적으세요. 사과 10개, 포도 15개, 자두 4개.",
+    "Summarize the following release note in one sentence: The desktop client now loads files on demand, reducing memory usage.",
+    "JavaScriptで配列から重複を取り除く方法を一つ説明してください。",
+    "Write a short Python function computing the median of a list without imports.",
+    "다음 문장을 간결한 업무 보고서로 정리하세요. 월요일에 회의를 열고 다음 분기 교육비와 인력을 확정했다.",
+    "Extract only the amount paid from this receipt: Item PAPER, subtotal 31 EUR, discount 2 EUR, total paid 29 EUR.",
+    "请说明如何备份数据库，并简述验证步骤。",
+    "Explain the difference between a CSV and an XLSX file in two sentences.",
+    "Resume en dos frases por qué conviene comprobar los datos de entrada.",
+    "次の文書の日付だけを返してください。納品日は2025-04-15です。",
+    "이메일 주소를 가리는 파이썬 함수의 예를 하나 작성하세요.",
+    "For a warehouse table with columns id, qty and cost, write a SQL query for total value.",
+    "サイトの表示速度を改善する方法を三つ挙げてください。",
+    "사무실에서 문서 버전 관리를 하는 이유를 두 문장으로 설명하세요.",
+    "Explain how to choose a file format for exchanging data between two apps."
+  ]
+}

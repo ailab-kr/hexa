@@ -1,9 +1,15 @@
 """Opt-in local replay checks. See docs/replay.md."""
+import hashlib
 import json
+import math
 import os
 import statistics
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPException
+from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 # The first four exercise longer generation. The rest have machine-checkable answers.
@@ -19,42 +25,184 @@ CASES = (
 )
 
 
-def text_of(result):
-    if result.get("status") != "completed":
-        return None
-    text = "".join(part["text"] for item in result["output"] if item["type"] == "message"
-                   for part in item["content"] if part["type"] == "output_text")
-    return text if text.strip() else None
+# Separate checks after timing, with one exact answer per case.
+CHECKS = (
+    ("de", "Gib nur den Wert von Auftrag zurück: Kunde=Anna, Auftrag=BER-903, Ort=Köln.", "BER-903"),
+    ("ko", "등록 번호만 그대로 적으세요. 구분: 접수, 번호: 강릉-041, 상태: 처리 중.", "강릉-041"),
+    ("en", "Only print the filename without its extension: reports/river_08.csv", "river_08"),
+    ("zh", "下面记录的城市是什么？只输出城市名。姓名：李红，城市：苏州，年龄：31。", "苏州"),
+    ("ja", "次の住所の郵便番号だけを出力してください。〒100-0005 東京都千代田区丸の内", "100-0005"),
+    ("fr", "Écris seulement le nombre entier correspondant à huit fois six.", "48"),
+    ("pt", "Quanto é 54 menos 17? Responda apenas com algarismos.", "37"),
+    ("es", "Devuelve solo la clave en mayúsculas: clave=olmo.", "OLMO"),
+    ("code", "Output only the value of this Python expression: len(\"data\") + 5", "9"),
+    ("mix", "Return just the value of the second column in this CSV row: 부산,Δ-42,green", "Δ-42"),
+    ("date", "날짜 2026년 3월 9일을 YYYY-MM-DD 형식으로만 적으세요.", "2026-03-09"),
+    ("sort", "Sort 14, 7, 22 ascending. Use commas without spaces and no other text.", "7,14,22"),
+)
+
+def check_answers(replies):
+    if len(replies) != len(CHECKS):
+        raise ValueError("missing additional checks")
+    errors = {}
+    for (key, _, expected), reply in zip(CHECKS, replies):
+        text, issue = extract(reply)
+        if issue or text.strip() != expected:
+            errors[key] = issue or "wrong"
+    return {"passed": len(CHECKS) - len(errors), "total": len(CHECKS), "errors": errors}
 
 
-def score(rounds):
-    """The first three rounds are sequential. Compare the two parallel rounds to the first."""
-    if len(rounds) != 5 or any(len(row) != len(CASES) for row in rounds):
-        raise ValueError("expected five complete rounds")
-    scores = {"solo": [], "parallel": [], "wrong": [], "incomplete": []}
-    rates = []
+def extract(result):
+    if not isinstance(result, dict):
+        return None, "malformed"
+    status = result.get("status")
+    if status != "completed":
+        return None, status if status in ("incomplete", "failed", "http_error", "transport_error") else "malformed"
+    try:
+        parts = [part["text"] for item in result["output"] if item["type"] == "message"
+                 for part in item["content"] if part["type"] == "output_text"]
+        text = "".join(parts)
+        text.encode("utf-8")
+    except (KeyError, TypeError, UnicodeError):
+        return None, "malformed"
+    return (text, None) if text.strip() else (None, "empty")
+
+
+def positive(value):
+    return type(value) in (int, float) and 0 < value < math.inf
+
+
+def score(rounds, *, quick=False):
+    """Count exact answers, text stability and speed independently. Never match two missing answers."""
+    solo_count, total = (2, 3) if quick else (3, 5)
+    if len(rounds) != total or any(len(row) != len(CASES) for row in rounds):
+        raise ValueError(f"expected {total} complete rounds")
+    scores = {"solo": [], "parallel": [], "wrong": [], "issues": [], "reference_sha256": {},
+              "exact_passed": 0, "exact_total": 0, "solo_total": 0, "parallel_total": 0}
+    rates, counts, durations = [], [], []
     for (key, _, expected), replies in zip(CASES, zip(*rounds)):
-        texts = [text_of(r) for r in replies]
-        for i, text in enumerate(texts):
-            if text is None:
-                scores["incomplete"].append((key, i))
-            if expected is not None and (text is None or text.strip() != expected):
-                scores["wrong"].append((key, i))
+        texts = []
+        for i, reply in enumerate(replies):
+            text, issue = extract(reply)
+            texts.append(text)
+            if issue:
+                scores["issues"].append((key, i, issue))
+            if expected is not None:
+                scores["exact_total"] += 1
+                if text is not None and text.strip() == expected:
+                    scores["exact_passed"] += 1
+                elif text is not None:
+                    scores["wrong"].append((key, i))
         if expected is not None:
             continue
-        if texts[0] is not None and texts[:3] == [texts[0]] * 3:
-            scores["solo"].append(key)
-        scores["parallel"].extend((key, i) for i in (3, 4) if texts[i] is not None and texts[i] == texts[0])
-        for reply in replies[:3]:
-            rate = (reply.get("timings") or {}).get("predicted_per_second")
-            if rate is not None:
+        scores["solo_total"] += 1
+        scores["parallel_total"] += total - solo_count
+        if texts[0] is not None:
+            scores["reference_sha256"][key] = hashlib.sha256(texts[0].encode()).hexdigest()
+            if all(t == texts[0] for t in texts[1:solo_count]):
+                scores["solo"].append(key)
+            scores["parallel"].extend((key, i) for i in range(solo_count, total) if texts[i] == texts[0])
+        for i, reply in enumerate(replies[:solo_count]):
+            if texts[i] is None or not isinstance(reply.get("timings"), dict):
+                continue
+            timing = reply["timings"]
+            rate = timing.get("predicted_per_second")
+            if positive(rate):
                 rates.append(rate)
-    scores["median_decode_tps"] = statistics.median(rates) if rates else None
-    scores["timed_samples"] = len(rates)
+            n, ms = timing.get("predicted_n"), timing.get("predicted_ms")
+            if type(n) is int and n > 0 and positive(ms):
+                counts.append(n)
+                durations.append(ms)
+    scores.update(median_decode_tps=statistics.median(rates) if rates else None, timed_samples=len(rates),
+                  weighted_decode_tps=1000 * sum(counts) / sum(durations) if durations else None,
+                  decode_tokens=sum(counts), decode_ms=sum(durations), weighted_samples=len(counts),
+                  expected_samples=scores["solo_total"] * solo_count)
     return scores
 
 
+def compare_speed(current, baseline):
+    """A performance comparison needs the same workload and all sequential timing samples."""
+    if current["suite"] != baseline.get("suite"):
+        raise ValueError("baseline has different prompts, model ID or sampling settings")
+    for run in (current, baseline):
+        if (run.get("weighted_samples") != current["expected_samples"]
+                or not positive(run.get("weighted_decode_tps")) or not positive(run.get("total_seconds"))
+                or run.get("issues")):
+            raise ValueError("speed comparison needs complete responses, timings and elapsed time")
+    return {"decode_ratio": current["weighted_decode_tps"] / baseline["weighted_decode_tps"],
+            "elapsed_ratio": current["total_seconds"] / baseline["total_seconds"]}
+
+
+def compare_reference(current, previous):
+    if current["suite"] != previous.get("suite"):
+        raise ValueError("reference has different prompts, model ID or sampling settings")
+    if (previous.get("issues") or len(previous.get("solo", [])) != current["solo_total"]
+            or len(previous.get("parallel", [])) != current["parallel_total"]):
+        raise ValueError("reference needs complete, repeatable free-text responses")
+    earlier = previous["reference_sha256"]
+    return [key for key, _, expected in CASES if expected is None
+            and (key not in earlier or earlier[key] != current["reference_sha256"].get(key))]
+
+
 class Scoring(unittest.TestCase):
+    def test_calibration_is_separate(self):
+        groups = calibration_prompts()
+        prompts = groups["general"] + groups["work"]
+        self.assertEqual(len(set(prompts)), 24)
+        self.assertTrue(set(prompts).isdisjoint(prompt for _, prompt, _ in CASES + CHECKS))
+        self.assertEqual(len(set(key for key, _, _ in CHECKS)), len(CHECKS))
+
+    def test_additional_checks(self):
+        rows = [{"status": "completed", "output": [{"type": "message",
+                 "content": [{"type": "output_text", "text": expected}]}]} for _, _, expected in CHECKS]
+        self.assertEqual(check_answers(rows)["passed"], len(CHECKS))
+        rows[1]["status"] = "incomplete"
+        rows[0]["output"][0]["content"][0]["text"] += "."
+        self.assertEqual(check_answers(rows)["errors"], {"de": "wrong", "ko": "incomplete"})
+        with self.assertRaises(ValueError):
+            check_answers(rows[:-1])
+
+    def test_speed_comparison_needs_complete_matching_runs(self):
+        before = dict(suite="a", weighted_decode_tps=200, total_seconds=14, weighted_samples=12,
+                      expected_samples=12, issues=[])
+        after = dict(before, weighted_decode_tps=190, total_seconds=15)
+        self.assertEqual(compare_speed(after, before), {"decode_ratio": 0.95, "elapsed_ratio": 15 / 14})
+        for bad in (dict(suite="b"), dict(weighted_samples=11), dict(issues=[("ja", 1, "empty")]),
+                    dict(total_seconds=0), dict(weighted_decode_tps=None)):
+            with self.assertRaises(ValueError):
+                compare_speed(after, dict(before, **bad))
+
+    def test_quick_score_and_reference(self):
+        def good(text):
+            return {"status": "completed", "output": [{"type": "message",
+                    "content": [{"type": "output_text", "text": text}]}]}
+
+        rows = [[good(expected or "ok") for _, _, expected in CASES] for _ in range(3)]
+        rows[0][0]["timings"] = {"predicted_n": 100, "predicted_ms": 1000, "predicted_per_second": 100}
+        rows[1][1]["timings"] = {"predicted_n": 20, "predicted_ms": 400, "predicted_per_second": 50}
+        rows[0][2]["timings"] = {"predicted_n": True, "predicted_ms": -1, "predicted_per_second": math.nan}
+        base = dict(score(rows, quick=True), suite="a")
+        self.assertEqual(base["median_decode_tps"], 75)
+        self.assertAlmostEqual(base["weighted_decode_tps"], 120 / 1.4)
+        self.assertEqual(base["weighted_samples"], 2)
+        self.assertEqual(base["expected_samples"], 8)
+        self.assertEqual(base["exact_passed"], 12)
+        self.assertEqual(base["parallel_total"], 4)
+        self.assertEqual(compare_reference(base, base), [])
+        with self.assertRaises(ValueError):
+            compare_reference(base, dict(base, suite="b"))
+        rows[0][0] = good("changed")
+        rows[2][4] = {"status": "http_error"}
+        rows[2][5] = {"status": "transport_error"}
+        rows[2][6] = {"status": "completed", "output": None}
+        result = dict(score(rows, quick=True), suite="a")
+        self.assertEqual(compare_reference(result, base), ["ko"])
+        with self.assertRaises(ValueError):
+            compare_reference(base, dict(base, solo=[]))
+        self.assertEqual(result["exact_passed"], 9)
+        self.assertEqual(result["wrong"], [])
+        self.assertEqual([issue[2] for issue in result["issues"]], ["http_error", "transport_error", "malformed"])
+
     def test_correctness_is_independent_of_repetition(self):
         def reply(text):
             return {"status": "completed", "output": [{"type": "message",
@@ -73,33 +221,108 @@ class Scoring(unittest.TestCase):
         self.assertEqual(result["solo"], ["en", "ja", "es"])
         self.assertEqual(len(result["parallel"]), 6)
         self.assertEqual(len(result["wrong"]), 5)
-        self.assertEqual(result["incomplete"], [("ko", 3), ("en", 4)])
+        self.assertEqual(result["issues"], [("ko", 3, "empty"), ("en", 4, "incomplete")])
         self.assertEqual(result["median_decode_tps"], 123)
         with self.assertRaises(ValueError):
             score(rows[:-1])
+
+
+def calibration_prompts():
+    path = Path(__file__).resolve().parents[2] / "docs/configuration/qwen4-calibration-prompts.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@unittest.skipUnless(os.getenv("HEXA_CALIBRATE_MODEL"), "requires a dedicated local calibration server")
+class Calibrate(unittest.TestCase):
+    def test_workload(self):
+        port = int(os.getenv("HEXA_TEST_PORT", "8080"))
+        group = os.environ["HEXA_CALIBRATE_GROUP"]
+        for prompt in calibration_prompts()[group]:
+            body = {"model": os.environ["HEXA_CALIBRATE_MODEL"], "input": prompt, "temperature": 0,
+                    "seed": 97, "max_output_tokens": 150, "reasoning": {"effort": "none"}}
+            req = Request(f"http://127.0.0.1:{port}/v1/responses", json.dumps(body).encode(),
+                          {"Content-Type": "application/json"})
+            with urlopen(req, timeout=120) as response:
+                result = json.load(response)
+            self.assertIn(result["status"], ("completed", "incomplete"))
+            self.assertGreater(result["usage"]["output_tokens"], 0)
 
 
 @unittest.skipUnless(os.getenv("HEXA_REPLAY_MODEL"), "requires a running local model")
 class Live(unittest.TestCase):
     def test_replay(self):
         port = int(os.getenv("HEXA_TEST_PORT", "8080"))
+        quick = os.getenv("HEXA_REPLAY_QUICK") == "1"
+        options = {"model": os.environ["HEXA_REPLAY_MODEL"], "temperature": 0, "seed": 97,
+                   "max_output_tokens": 256, "reasoning": {"effort": "none"}, "script_filter": "off"}
+        suite = hashlib.sha256(json.dumps([CASES, CHECKS, options, quick], sort_keys=True).encode()).hexdigest()
+        report = os.getenv("HEXA_REPLAY_REPORT")
+        reference = os.getenv("HEXA_REPLAY_REFERENCE")
+        baseline = os.getenv("HEXA_REPLAY_BASELINE")
+        speed_run = json.loads(Path(baseline).read_text(encoding="utf-8")) if baseline else None
+        previous = json.loads(Path(reference).read_text(encoding="utf-8")) if reference else None
+        if report and Path(report).exists():
+            self.fail("choose a new HEXA_REPLAY_REPORT path to keep prior measurements")
 
         def request(case):
-            body = {"model": os.environ["HEXA_REPLAY_MODEL"], "input": case[1], "temperature": 0,
-                    "seed": 97, "max_output_tokens": 256, "reasoning": {"effort": "none"}, "script_filter": "off"}
+            body = {**options, "input": case[1]}
             req = Request(f"http://127.0.0.1:{port}/v1/responses", json.dumps(body).encode(),
                           {"Content-Type": "application/json"})
-            with urlopen(req, timeout=120) as response:
-                return json.load(response)
+            try:
+                with urlopen(req, timeout=120) as response:
+                    return json.load(response)
+            except HTTPError as error:
+                error.close()
+                return {"status": "http_error"}
+            except (OSError, HTTPException):
+                return {"status": "transport_error"}
+            except ValueError:
+                return {"status": "malformed"}
 
-        request(CASES[-1])
-        rounds = []
-        for workers in (1, 1, 1, 4, 4):
-            with ThreadPoolExecutor(max_workers=workers) as pool:
+        warmup = request(CASES[-1])
+        self.assertIsNone(extract(warmup)[1], "warm-up failed, check the local endpoint and model")
+        rounds, elapsed = [], []
+        workers = (1, 1, 4) if quick else (1, 1, 1, 4, 4)
+        for count in workers:
+            start = time.perf_counter()
+            with ThreadPoolExecutor(max_workers=count) as pool:
                 rounds.append(list(pool.map(request, CASES)))
-        result = score(rounds)
-        print(json.dumps(result), flush=True)
-        self.assertFalse(result["incomplete"])
-        self.assertFalse(result["wrong"])
-        self.assertEqual(len(result["solo"]), 4)
-        self.assertEqual(len(result["parallel"]), 8)
+            elapsed.append(time.perf_counter() - start)
+        result = score(rounds, quick=quick)
+        result.update(suite=suite, workers=workers, round_seconds=elapsed, total_seconds=sum(elapsed))
+        if not quick:
+            result["checks"] = check_answers([request(case) for case in CHECKS])
+        if previous is not None:
+            try:
+                result["reference_changes"] = compare_reference(result, previous)
+            except ValueError as error:
+                result["reference_changes_error"] = str(error)
+        if speed_run is not None:
+            try:
+                result["comparison"] = compare_speed(result, speed_run)
+            except ValueError as error:
+                result["comparison_error"] = str(error)
+        summary = json.dumps(result, allow_nan=False)
+        if report:
+            with Path(report).open("x", encoding="utf-8") as out:
+                print(summary, file=out)
+        print(summary, flush=True)
+        if not quick:
+            with self.subTest(check="additional answers"):
+                self.assertFalse(result["checks"]["errors"])
+        with self.subTest(check="completion"):
+            self.assertFalse(result["issues"])
+        with self.subTest(check="exact"):
+            self.assertEqual(result["exact_passed"], result["exact_total"])
+        with self.subTest(check="sequential"):
+            self.assertEqual(len(result["solo"]), result["solo_total"])
+        with self.subTest(check="concurrent clients"):
+            self.assertEqual(len(result["parallel"]), result["parallel_total"])
+        if speed_run is not None:
+            with self.subTest(check="decode speed"):
+                self.assertNotIn("comparison_error", result)
+                self.assertGreaterEqual(result["comparison"]["decode_ratio"], 0.95)
+        if previous is not None:
+            with self.subTest(check="reference"):
+                self.assertNotIn("reference_changes_error", result)
+                self.assertFalse(result["reference_changes"])
