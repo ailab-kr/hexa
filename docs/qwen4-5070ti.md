@@ -268,6 +268,27 @@ response used 312 generated tokens on A and 322 on B.
 Matching final answers on these tests does not imply identical internal
 token sequences or parity with BF16.
 
+#### Fixed expert count on different inputs
+
+To check whether the speedup depended on placement, set `expert-cache` to
+6,694 on both builds. Keep the four warmups and the same question types
+but use offsets 2200 and 2212 for the two code sets and 2224 for the mixed
+set. These inputs are separate from the 480 target suite. Score each set
+with `tools.compare_serial_decode.validate` using its actual offset, count
+and code-only flag. Each run produced 4,233 tokens and passed 168/168.
+
+| Run | Decode ms | Decode tokens/s | Wall seconds |
+| --- | ---: | ---: | ---: |
+| A1 | 8,807.9 | 480.59 | 22.610 |
+| B1 | 8,576.4 | 493.56 | 22.477 |
+| B2 | 8,606.5 | 491.84 | 22.432 |
+| A2 | 8,853.7 | 478.11 | 22.635 |
+
+Pooled decode improved from 479.35 to 492.70 tokens/s (+2.79%).
+Wall time fell from 45.24 to 44.91 seconds across both starts.
+One control also exceeded 480. Compare paired runs on the same inputs
+when evaluating the change.
+
 ### Optional batch preset for four independent requests
 
 Copy [the batch JSON](configuration/qwen4-35b-5070ti-batch.json) beside the NVFP4 pack
