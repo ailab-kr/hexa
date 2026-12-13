@@ -214,6 +214,12 @@ conditions had zero incomplete replies. The difference between the strict code
 results warrants investigation of slice interpretation. These observations do
 not isolate a cause in the runtime, quantization or underlying model.
 
+On fresh indices 6 through 11, both strict runs again passed all math and field
+cases. Slice output matched 5/24 (18 wrong and one incomplete), compared with
+24/24 for direct indices. At index 6, all four languages returned 23 for
+`sum([4, 8, 2, 16, 15][1::2])`. The selected values are 8 and 16, making 24.
+Agreement across languages alone would have accepted an incorrect result.
+
 ## Concurrent streaming retrieval
 
 Run these against the same loaded server. Every tenth request uses 400 rows. The rest use five.
