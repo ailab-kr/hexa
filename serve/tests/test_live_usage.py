@@ -580,6 +580,28 @@ class UsageAndStatus(unittest.TestCase):
         self.assertAlmostEqual(t["prompt_per_second"], t["prompt_n"] / 0.040, delta=0.1)
         self.assertAlmostEqual(t["predicted_per_second"], 50.0, delta=0.1)            # 20 ms a token
 
+    def test_responses_final_timings(self):
+        for stream in (False, True):
+            for limit, expected in ((32, "completed"), (2, "incomplete")):
+                with self.subTest(stream=stream, limit=limit):
+                    status, raw = self.request("/v1/responses", {"input": "hi", "model": "basalt",
+                                               "max_output_tokens": limit, "stream": stream})
+                    self.assertEqual(status, 200)
+                    if stream:
+                        events = [json.loads(line[6:]) for line in raw.decode().splitlines()
+                                  if line.startswith("data: {")]
+                        self.assertEqual(events[-1]["type"], "response." + expected)
+                        for event in events[:-1]:
+                            self.assertNotIn("timings", event.get("response", {}))
+                        result = events[-1]["response"]
+                    else:
+                        result = json.loads(raw)
+                    self.assertEqual(result["status"], expected)
+                    timing = result["timings"]
+                    self.assertEqual(timing["cache_n"], ClockedEngine.REUSED)
+                    self.assertEqual(timing["predicted_n"], result["usage"]["output_tokens"])
+                    self.assertEqual(timing["predicted_per_second"], 50.0)
+
     def test_openai_stream(self):
         last = self.chat("/v1/chat/completions", stream=True)[-1]
         self.assertEqual(last["usage"]["prompt_tokens_details"]["cached_tokens"], ClockedEngine.REUSED)

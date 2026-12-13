@@ -303,6 +303,11 @@ class OverHttp(Server):
         ]})
         self.assertEqual((code, r["status"]), (200, "completed"))
 
+    def test_no_engine_clock_omits_timings(self):
+        code, result = self.post({"input": "hi", "timings": {"predicted_per_second": 999}})
+        self.assertEqual(code, 200)
+        self.assertNotIn("timings", result)
+
     def test_non_streaming_text_with_reasoning(self):
         code, r = self.post({"model": "basalt", "input": "hi", "store": False})
         self.assertEqual(code, 200)
