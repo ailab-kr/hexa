@@ -4,6 +4,11 @@ Use a checkout and native executable built from the same revision. The [build gu
 covers CUDA and the Python environment. Start a server on loopback without authentication.
 The examples assume the Responses API on port 8080 and the model alias `qwen4`.
 
+Replay and multilingual probes expect one completed assistant message containing
+only output text. Reasoning items are allowed. An extra tool call, refusal, conflicting
+error, incomplete message or second message invalidates the response even when the
+visible digits match. These checks apply to the text tasks only.
+
 ## Fast screening
 
 ```sh

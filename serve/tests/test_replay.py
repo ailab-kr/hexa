@@ -59,9 +59,30 @@ def extract(result):
     if status != "completed":
         return None, status if status in ("incomplete", "failed", "http_error", "transport_error") else "malformed"
     try:
-        parts = [part["text"] for item in result["output"] if item["type"] == "message"
-                 for part in item["content"] if part["type"] == "output_text"]
-        text = "".join(parts)
+        if result.get("error") is not None or result.get("incomplete_details") is not None:
+            return None, "conflicting_status"
+        output = result["output"]
+        if not isinstance(output, list):
+            return None, "malformed"
+        message = None
+        for item in output:
+            if not isinstance(item, dict):
+                return None, "malformed"
+            if item.get("status", "completed") != "completed":
+                return None, "item_not_completed"
+            if item["type"] == "reasoning":
+                continue
+            if item["type"] != "message" or message is not None or item.get("role", "assistant") != "assistant":
+                return None, "unexpected_output"
+            message = item
+        if message is None:
+            return None, "empty"
+        content = message["content"]
+        if not isinstance(content, list):
+            return None, "malformed"
+        if any(part["type"] != "output_text" for part in content):
+            return None, "unexpected_content"
+        text = "".join(part["text"] for part in content)
         text.encode("utf-8")
     except (KeyError, TypeError, UnicodeError):
         return None, "malformed"
@@ -183,6 +204,20 @@ class Scoring(unittest.TestCase):
         self.assertEqual(len(set(prompts)), 24)
         self.assertTrue(set(prompts).isdisjoint(prompt for _, prompt, _ in CASES + CHECKS))
         self.assertEqual(len(set(key for key, _, _ in CHECKS)), len(CHECKS))
+
+    def test_mixed_responses_cannot_pass_text_tasks(self):
+        message = {"type": "message", "role": "assistant",
+                   "content": [{"type": "output_text", "text": "42"}]}
+        base = {"status": "completed", "output": [message]}
+        split = dict(message, content=[{"type": "output_text", "text": c} for c in "42"])
+        self.assertEqual(extract(dict(base, output=[{"type": "reasoning"}, split])), ("42", None))
+        for items in ([message, {"type": "function_call"}], [dict(message, role="user")],
+                      [dict(message, status="incomplete")], [message, dict(message, content=[])],
+                      [dict(message, content=message["content"] + [{"type": "refusal"}])]):
+            with self.subTest(items=items):
+                self.assertIsNone(extract(dict(base, output=items))[0])
+        for key in ("error", "incomplete_details"):
+            self.assertIsNone(extract(dict(base, **{key: {"reason": "failed"}}))[0])
 
     def test_additional_checks(self):
         rows = [{"status": "completed", "output": [{"type": "message",
