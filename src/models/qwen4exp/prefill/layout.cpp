@@ -483,7 +483,14 @@ bool Prefill::carve(size_t T, void* alloc) {
         }
         if (base == nullptr) ok = false;
     }
-    for (int i = 0; i < DQ; ++i) { m.dq_gu[i] = o.take<uint16_t>(2 * FF * N, ok); m.dq_d[i] = o.take<uint16_t>(N * FF, ok); }
+    // Only compute_fp16 uses the dequantized weights. Keep the full ring
+    // if even one layer can fall back, just as for the FP16 activations.
+    if (mmq_plan().fallback) {
+        for (int i = 0; i < DQ; ++i) {
+            m.dq_gu[i] = o.take<uint16_t>(2 * FF * N, ok);
+            m.dq_d[i] = o.take<uint16_t>(N * FF, ok);
+        }
+    }
     if (mmq_plan().any || mmq_plan().mx8_any) {
         const MmqPlan& mp = mmq_plan();
         m.ids_identity = o.take<int32_t>(T * K, ok);
@@ -578,7 +585,12 @@ uint64_t Prefill::bytes_needed(const core::ModelGeometry& g, const core::Session
     o.take<uint8_t>((size_t) std::max({gdn_set_bytes(T, g.native_dense), qsa_set_bytes(T, cap, max_blocks, 256, 32, s, qsa_bf16_layout(ss, s, cap)),
                                        moe_set_bytes(T, g.n_expert, fused_layout(T, true), fp4_fused_layout(T, true)),
                                        hc_set_bytes(T, g.hc_bf16, moe_set_bytes(T, g.n_expert, fused_layout(T, true), fp4_fused_layout(T, true)))}), ok);
-    for (int i = 0; i < DQ; ++i) { o.take<uint16_t>(2 * FF * N, ok); o.take<uint16_t>(N * FF, ok); }
+    if (mmq_plan().fallback) {
+        for (int i = 0; i < DQ; ++i) {
+            o.take<uint16_t>(2 * FF * N, ok);
+            o.take<uint16_t>(N * FF, ok);
+        }
+    }
     if (mmq_plan().any || mmq_plan().mx8_any) {
         const MmqPlan& mp = mmq_plan();
         o.take<int32_t>(T * K, ok);
@@ -611,6 +623,12 @@ bool Prefill::layout_fits(const core::ModelGeometry& g, core::SessionState& ss, 
     o.take<uint16_t>((size_t) GEMM_SCRATCH, ok);
     o.take<uint8_t>(GEMM_WS, ok);
     ok = p.carve((size_t) chunk, &o) && ok;
+    // Both halves of every dequantization slot follow the same fallback
+    // decision as the FP16 input and intermediate activation buffers.
+    for (int i = 0; i < DQ; ++i) {
+        if ((m.dq_gu[i] != nullptr) != mmq_plan().fallback ||
+            (m.dq_d[i] != nullptr) != mmq_plan().fallback) ok = false;
+    }
     // the hc read that ends a MoE half sums the combine's inputs while it writes the row scales and the normed rows'
     // image: those must not alias them
     const size_t T = (size_t) chunk;

@@ -27,7 +27,7 @@ namespace {
 namespace cpu = basalt::kernels::cpu;
 using basalt::prefill::Prefill;
 
-constexpr int kNvfp4 = 40, kQ4K = 12, kQ51 = 7;
+constexpr int kNvfp4 = 40, kQ4K = 12, kQ51 = 7, kIq1M = 29;
 
 bool load_layout(const std::string& mode, int64_t layers, std::string& err) {
     if (mode == "q2") return true;   // no layout: the IQ and Q2_0 packs'
@@ -38,6 +38,8 @@ bool load_layout(const std::string& mode, int64_t layers, std::string& err) {
         int gt = kNvfp4, dt = kNvfp4;
         if (mode == "kquant") { gt = kQ4K; dt = kQ51; }
         if (mode == "mixed" && l % 2 == 1) { gt = kQ4K; dt = kQ51; }
+        // Even one FP16 fallback layer needs all dequantization slots.
+        if (mode == "fallback" && l == layers - 1) { gt = kIq1M; dt = kQ51; }
         cpu::NativeFmt f;
         if (!cpu::native_fmt(gt, dt, 2560, 640, f, err)) return false;
         t << l << ' ' << gt << ' ' << dt << ' ' << off << ' ' << f.bytes << '\n';
@@ -77,7 +79,7 @@ int main(int argc, char** argv) {
             for (int ring : {9, 40, 256, 384}) {
                 Prefill::set_ring_depth(ring);
                 uint64_t prev_need = 0;
-                for (int64_t T : {1, 63, 256, 1023, 1024, 1025, 2048, 4096, 6143, 6144, 8192, 16384, 16385, 32768}) {
+                for (int64_t T : {1, 63, 127, 128, 129, 256, 1023, 1024, 1025, 2048, 4096, 6143, 6144, 8192, 16384, 16385, 32768}) {
                     const uint64_t need = Prefill::bytes_needed(g, ss, T);
                     if (need < prev_need) {
                         ++fails;
