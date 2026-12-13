@@ -2,8 +2,10 @@
 import argparse
 import hashlib
 import json
+import math
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from serve.tests.test_multilingual import probe
@@ -66,6 +68,37 @@ def evaluate(cases, ask):
                 rows=rows)
 
 
+def measure(cases, ask, workers=None):
+    """Keep historical serial reports intact. Explicit worker counts include request timing."""
+    if workers is None:
+        start = time.perf_counter()
+        report = evaluate(cases, ask)
+        report["wall_seconds"] = time.perf_counter() - start
+        return report
+    if workers < 1 or not cases:
+        raise ValueError("need a positive worker count and a nonempty suite")
+
+    def timed(case):
+        start = time.perf_counter()
+        reply = ask(case[3])
+        return reply, time.perf_counter() - start
+
+    start = time.perf_counter()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        # map yields in fixture order even when languages finish out of order.
+        results = list(pool.map(timed, cases))
+    elapsed = time.perf_counter() - start
+    answers = iter(results)
+    report = evaluate(cases, lambda _: next(answers)[0])
+    for row, (_, latency) in zip(report["rows"], results, strict=True):
+        row["request_seconds"] = latency
+    ordered = sorted(latency for _, latency in results)
+    report.update(workers=workers, wall_seconds=elapsed,
+                  p95_seconds=ordered[math.ceil(0.95 * len(ordered)) - 1],
+                  exact_per_second=report["total"]["exact"] / elapsed)
+    return report
+
+
 def request_options(model, effort, limit, strict):
     options = dict(model=model, temperature=0, seed=97, max_output_tokens=limit, script_filter="off")
     if effort != "default":
@@ -77,6 +110,7 @@ def request_options(model, effort, limit, strict):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workers", type=int, help="measure requests in flight, e.g. 1 or 4")
     parser.add_argument("--port", required=True, type=int)
     parser.add_argument("--model", required=True)
     parser.add_argument("--offset", default=0, type=int)
@@ -91,17 +125,18 @@ def main():
     args = parser.parse_args()
     if args.offset < 0 or args.count < 1 or not 1 <= args.port <= 65535 or args.report.exists():
         parser.error("use a nonnegative offset, positive count, valid port and fresh report file")
+    if args.workers is not None and args.workers < 1:
+        parser.error("use a positive worker count")
     if args.max_output_tokens < 1:
         parser.error("use a positive output limit")
     options = request_options(args.model, args.effort, args.max_output_tokens, args.strict)
     cases = list(fixtures(args.offset, args.count, args.code_form))
     if args.code_only:
         cases = [case for case in cases if case[1] == "code"]
-    start = time.perf_counter()
-    report = evaluate(cases, lambda prompt: probe(args.port, dict(options, input=prompt)))
-    report["wall_seconds"] = time.perf_counter() - start
+    report = measure(cases, lambda prompt: probe(args.port, dict(options, input=prompt)), args.workers)
+    identity = [cases, options] if args.workers is None else [cases, options, args.workers]
     report.update(code_form=args.code_form, options=options, offset=args.offset, count=args.count,
-                  suite=hashlib.sha256(json.dumps([cases, options], sort_keys=True).encode()).hexdigest())
+                  suite=hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest())
     with args.report.open("x", encoding="utf8") as out:
         json.dump(report, out, ensure_ascii=False, indent=2)
     print(json.dumps({k: v for k, v in report.items() if k != "rows"}))

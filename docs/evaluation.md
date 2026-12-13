@@ -223,6 +223,23 @@ cases. Slice output matched 5/24 (18 wrong and one incomplete), compared with
 `sum([4, 8, 2, 16, 15][1::2])`. The selected values are 8 and 16, making 24.
 Agreement across languages alone would have accepted an incorrect result.
 
+### Measure throughput on independent exact tasks
+
+With a four-slot server and a queue of independent tasks, run the same cases at two
+client concurrency levels. Restart and reverse the order with fresh report names.
+
+```sh
+python -m tools.evaluate_exact --port 8080 --model qwen4-code --strict --code-only --count 12 --max-output-tokens 1024 --effort low --workers 1 --report one.json
+python -m tools.evaluate_exact --port 8080 --model qwen4-code --strict --code-only --count 12 --max-output-tokens 1024 --effort low --workers 4 --report four.json
+```
+
+An explicit worker count adds elapsed seconds per request, nearest-rank p95 across
+all responses and exact answers per wall second. Request timing starts inside the
+worker, excluding the client queue. Wall time includes starting and draining the pool.
+Rows retain fixture order. Check for errors and lost answers before comparing throughput.
+A shorter batch can still raise individual latency. Worker count is included in the suite
+hash. Omit the option to preserve the original serial report for `compare_exact_speed`.
+
 ### Isolate reasoning effort on Python questions
 
 Use identical token limits and keep the prompts, expected answers and decoding options fixed.

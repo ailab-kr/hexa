@@ -36,7 +36,7 @@ class SpeedGate(unittest.TestCase):
         self.assertFalse(compare(pairs)["passed"])
 
     def test_invalid_evidence(self):
-        for key, value in (("suite", "changed"), ("count", 11), ("rows", []),
+        for key, value in (("suite", "changed"), ("count", 11), ("workers", 4), ("rows", []),
                            ("wall_seconds", float("nan")), ("wall_seconds", -1)):
             pairs = runs()
             pairs[0][1][key] = value

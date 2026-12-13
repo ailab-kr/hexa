@@ -1,9 +1,14 @@
 """Cross-check generated reference answers using independent computations."""
 import ast
+import json
 import re
+import tempfile
 import unittest
+from pathlib import Path
+from threading import Event
+from unittest.mock import patch
 
-from tools.evaluate_exact import PROMPTS, evaluate, fixtures, problems, request_options
+from tools.evaluate_exact import PROMPTS, evaluate, fixtures, main, measure, problems, request_options
 
 
 class ExactTests(unittest.TestCase):
@@ -16,6 +21,62 @@ class ExactTests(unittest.TestCase):
         self.assertNotIn("reasoning", default)
         self.assertEqual(default["max_output_tokens"], 1024)
         self.assertNotIn("instructions", request_options("qwen4", "none", 32, False))
+
+    def test_timed_workers_preserve_order_and_errors(self):
+        cases = list(fixtures(0, 1))[:4]
+        released = Event()
+        responses = {c[3]: (c[4], None) for c in cases}
+        responses[cases[1][3]] = (None, "transport")
+        responses[cases[2][3]] = ("wrong", None)
+
+        def ask(prompt):
+            if prompt == cases[0][3]:
+                self.assertTrue(released.wait(5))
+            elif prompt == cases[1][3]:
+                released.set()
+            return responses[prompt]
+
+        report = measure(cases, ask, 2)
+        self.assertEqual(report["workers"], 2)
+        self.assertEqual(report["total"], {"exact": 2, "wrong": 1, "error": 1})
+        self.assertEqual(report["exact_per_second"], 2 / report["wall_seconds"])
+        latencies = [row.pop("request_seconds") for row in report["rows"]]
+        self.assertEqual(report["p95_seconds"], max(latencies))
+        expected = evaluate(cases, responses.__getitem__)
+        for key, value in expected.items():
+            self.assertEqual(report[key], value)
+
+    def test_legacy_serial_and_invalid_counts(self):
+        cases = list(fixtures(0, 1))
+        answers = {c[3]: (c[4], None) for c in cases}
+        legacy = measure(cases, answers.__getitem__)
+        self.assertGreater(legacy.pop("wall_seconds"), 0)
+        self.assertEqual(legacy, evaluate(cases, answers.__getitem__))
+        for workers in (0, -1):
+            with self.assertRaises(ValueError):
+                measure(cases, answers.__getitem__, workers)
+
+    def test_worker_count_is_part_of_suite_identity(self):
+        cases = list(fixtures(0, 1))
+        expected = {c[3]: c[4] for c in cases}
+
+        def respond(port, body):
+            return expected[body["input"]], None
+
+        suites = set()
+        with tempfile.TemporaryDirectory() as directory, patch("tools.evaluate_exact.probe", respond):
+            for workers in (None, 1, 4):
+                path = Path(directory) / f"{workers}.json"
+                argv = ["exact", "--model", "qwen4-code", "--port", "8080", "--count", "1", "--report", str(path)]
+                if workers is not None:
+                    argv.extend(["--workers", str(workers)])
+                with patch("sys.argv", argv), patch("builtins.print"):
+                    self.assertEqual(main(), 0)
+                r = json.loads(path.read_text(encoding="utf8"))
+                self.assertEqual(r.get("workers"), workers)
+                self.assertEqual(r["total"]["exact"], len(cases))
+                suites.add(r["suite"])
+        self.assertEqual(len(suites), 3)
 
     def test_references(self):
         for i in range(256):
