@@ -72,6 +72,8 @@ bin/basalt serve --config models/qwen4-35b.json
 uv run --locked python -m tools.evaluate_replay qwen4 runs/first --save-answers
 ```
 
+For Python output questions, try the [Qwen4 coding preset](docs/models/qwen4-35b-a3b.md#python-output-tasks). It enables low reasoning effort when the request leaves the effort unset. Allow extra time and output tokens.
+
 ## What Hexa changes
 
 Hexa adds request-level token bias to `POST /v1/responses`. This lets a client reuse its token table when switching from a Strata server. Both forms below apply the same adjustment to token ID 57.

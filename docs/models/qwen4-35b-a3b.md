@@ -37,6 +37,33 @@ These measurements apply only to this workload. Check other devices and workload
 Keep the unassisted retrieval results separate from the example-assisted check.
 See [evaluation](../evaluation.md) for exact scoring, service thresholds and independent review.
 
+## Python output tasks
+
+For short coding questions try the optional [coding configuration](../configuration/qwen4-35b-code.json).
+It uses the same cache, slot count and expert ranking as the four-slot preset. Its alias is
+`qwen4-code` and it defaults to low reasoning effort. Copy the JSON beside the NVFP4 pack
+in `models/` and launch from the repository root. Stop the previous server on that port first.
+
+```sh
+bin/basalt serve --config models/qwen4-35b-code.json
+```
+
+Leave the request effort unset to use this default. Allow room for both reasoning and
+the answer. An explicit `reasoning.effort` of `none` disables the extra work.
+Verify in a second terminal with the [paired checks](../evaluation.md#isolate-reasoning-effort-on-python-questions).
+
+```sh
+uv run --locked python -m tools.evaluate_exact --model qwen4-code --port 8080 --strict --code-only --count 12 --effort default --max-output-tokens 1024 --report coding.json
+```
+
+On a single RTX 5070 Ti, changing only the request effort from none to low raised
+exact slice answers from 9/48 to 48/48 and direct-index answers from 47/48 to 48/48.
+The two slice runs took 9.9 and 15.1 seconds respectively, including reasoning.
+On fresh lists (indices 12 through 17) the same comparison gave 7/24 and 24/24.
+All used an identical 1,024-token cap and strict output formatting. These are
+results for one family of short tasks with four translations per list. The general
+preset is unchanged.
+
 ## Pack
 
 One `.basalt` file, built from the official BF16 checkpoint ([Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B))

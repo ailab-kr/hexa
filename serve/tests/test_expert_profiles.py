@@ -36,6 +36,18 @@ class Profiles(unittest.TestCase):
         with self.assertRaises(ValueError):
             merge([a])
 
+    def test_code_preset(self):
+        def read(name):
+            path = ROOT / f"docs/configuration/{name}.json"
+            (args, _, words, _), = model_settings(build_parser(), ["--config", str(path)])
+            return args, words
+        normal, baseline = read("qwen4-35b")
+        coding, candidate = read("qwen4-35b-code")
+        self.assertIsNone(normal.reasoning_effort)
+        self.assertEqual(coding.reasoning_effort, "low")
+        self.assertEqual(coding.max_running, normal.max_running)
+        self.assertEqual(candidate, baseline)
+
     def test_batch_replay(self):
         path = ROOT / "docs/configuration/qwen4-replay-batch.json"
         (args, _, words, _), = model_settings(build_parser(), ["--config", str(path)])
