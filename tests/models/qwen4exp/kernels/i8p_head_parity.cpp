@@ -104,6 +104,57 @@ void fail(const char* what, int T, int k, long a = 0, long b = 0) {
     std::printf("FAIL %s: T %d k %d (%ld %ld)\n", what, T, k, a, b);
 }
 
+// Exercise the greedy path at the deployed vocabulary size. Use unit scales
+// and exactly representable inputs. A tie straddles the exact prefix, and
+// the negative columns have their only winner in the final vocabulary row.
+void check_greedy_bounds(float* x, const void* key, int* kd, void* scratch, cudaStream_t s) {
+    constexpr int n = 248320;
+    void* plane = nullptr;
+    float* y = nullptr;
+    CK(cudaMalloc(&plane, w8a8_plane_bytes(n, K)));
+    CK(cudaMalloc(&y, (size_t) n * TM * sizeof(float)));
+    std::vector<float> scales(n, 1.f);
+    auto* codes = static_cast<int8_t*>(plane);
+    CK(cudaMemsetAsync(codes, 32, (size_t) n * K, s));
+    CK(cudaMemsetAsync(codes + 1023 * K, 65, 2 * K, s));
+    CK(cudaMemsetAsync(codes + (n - 1) * K, 1, K, s));
+    CK(cudaMemcpyAsync(i8::plane_scales(plane, n, K), scales.data(), n * sizeof(float), cudaMemcpyHostToDevice, s));
+    i8p_pack(plane, K, n, s);
+    std::vector<float> xs(TM * K);
+    int sums[TM] = {};
+    for (int t = 0; t < TM; ++t) {
+        for (int j = 0; j < K; ++j) {
+            const int v = ((j / 128 + t / 2) % 4 == 0 ? -127 : 127) * (t % 2 ? -1 : 1);
+            xs[t * K + j] = (float) v;
+            sums[t] += v;
+        }
+    }
+    CK(cudaMemcpyAsync(x, xs.data(), xs.size() * sizeof(float), cudaMemcpyHostToDevice, s));
+    const int keep = 1;
+    CK(cudaMemcpyAsync(kd, &keep, sizeof(int), cudaMemcpyHostToDevice, s));
+    for (int T : {1, 3, 8}) {
+        w8a8_quantize(x, key, K, T, s);
+        CK(cudaMemsetAsync(y, 0xff, (size_t) T * n * sizeof(float), s));
+        i8p_vhead(plane, K, n, key, T, y, kd, scratch, s);
+        CK(cudaStreamSynchronize(s));
+        const auto got = down(y, (size_t) T * n);
+        for (int t = 0; t < T; ++t) {
+            const float best = (float) (sums[t] * (sums[t] > 0 ? 65 : 1));
+            for (int r = 0; r < n; ++r) {
+                const int w = r == n - 1 ? 1 : (r == 1023 || r == 1024) ? 65 : 32;
+                const float exact = (float) (sums[t] * w);
+                const float value = got[(size_t) t * n + r];
+                if (!(value >= exact) || (value >= best && value != exact)) {
+                    fail("greedy upper bound or winning tie", T, keep, t, r);
+                    break;
+                }
+            }
+        }
+    }
+    CK(cudaFree(plane));
+    CK(cudaFree(y));
+}
+
 void check_head(const Head& h, const float* x, const void* key, float* y, float* yr, int* kd, void* scratch,
                 cudaStream_t s, std::mt19937& rng) {
     const int n = h.n_out;
@@ -244,6 +295,7 @@ int main(int argc, char** argv) {
         CK(cudaFree(h.plane));
         CK(cudaFree(h.planes));
     }
+    if (!bench) check_greedy_bounds(x, key, kd, scratch, s);
     if (bench) {
         std::mt19937 rng(7);
         Head h = make_head(nb, rng);

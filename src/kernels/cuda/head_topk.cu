@@ -163,7 +163,7 @@ __global__ __launch_bounds__(Schedule<TileColumns, kBlockK>::kThreads, 2) void t
             }
         };
         // a K tile's plane bytes (i8p.cuh): a 128-value tile is its own 128 bytes; a 64-value half takes its nibble bytes,
-        // then its bits 6..7, then its bits 0..1, the same arrangement at half the width
+        // then its bits 2..3, then its bits 0..1, the same arrangement at half the width
         const auto stage_codes = [&](int k_tile) {
             const int k_begin = k_tile * kBlockK;
             constexpr int kChunks = kBlockRows * (kBlockK / 16);
@@ -185,15 +185,13 @@ __global__ __launch_bounds__(Schedule<TileColumns, kBlockK>::kThreads, 2) void t
                 const int row = item / kChunksPerRow;
                 const int chunk = item - row * kChunksPerRow;
                 const int col = chunk * 8;
-                // values col..col+7: quarter p of block j of the staged span (nibbles, then bits 6..7 and 0..1 a quarter
+                // values col..col+7: quarter p of block j of the staged span (nibbles, then bits 2..3 and 0..1 a quarter
                 // and three quarters in)
                 const int j = col >> 5, p = (col >> 3) & 3;
                 const uint32_t nib = *reinterpret_cast<const uint32_t*>(&mainloop.codes[row][16 * j + 4 * p]);
                 const uint32_t top = *reinterpret_cast<const uint32_t*>(&mainloop.codes[row][kBlockK / 2 + 8 * j + 4 * (p >> 1)]);
                 const uint32_t low = *reinterpret_cast<const uint32_t*>(&mainloop.codes[row][3 * kBlockK / 4 + 8 * j + 4 * (p >> 1)]);
-                int v0, v1;
-                q80p::codes(nib, top, low, p, v0, v1);
-                const uint2 packed = make_uint2((uint32_t) v0, (uint32_t) v1);
+                const uint2 packed = make_uint2(i8p::code_word(nib, top, low, 2 * p), i8p::code_word(nib, top, low, 2 * p + 1));
                 uint4 decoded;
                 decoded.x = i8x2_to_bf16x2(packed.x & 0xffffu);
                 decoded.y = i8x2_to_bf16x2(packed.x >> 16);

@@ -5,12 +5,16 @@
 // exact, with x a column of the window's int8 activations (w8a8_quantize).  Every kernel here forms that sum exactly
 // and applies prefill/i8_gemm's epilogue, so a logit is the same bits as the int8 head's.
 //
-// The two-stage head reads the top six bits of every code.  With u = q + 128 and the low two bits l in [0, 3] unknown,
+// The general screen reads the top six bits of every code.  With u = q + 128 and the low two bits l in [0, 3] unknown,
 // sum q x = 4 sum (u >> 2) x + sum l x - 128 sum x, and sum l x lies in [3 sum_{x<0} x, 3 sum_{x>0} x]: an exact
 // integer interval for the sum, so (the epilogue being monotone in the sum) an exact interval for the logit.  A lower
 // bound of the K-th largest lower edge is the column's threshold; the rows whose upper edge reaches it are scored
 // exactly.  Every row of the exact top K is among them, so the K largest entries of the column, their order and their
 // values are the exact head's; every other entry holds its upper edge, below the threshold and so below all K of them.
+//
+// At 248320 rows with K=1 the greedy screen first scores 1024 rows exactly. Their maximum is a lower bound on the
+// winning logit. The other rows alternate groups of two 128-value tiles with four and six known high bits. The
+// unknown suffix is then bounded by 15 or 3 respectively. Every candidate reaching the threshold is scored exactly.
 #pragma once
 
 #include <cstddef>
@@ -30,8 +34,8 @@ void i8p_head_rows(const void* planes, int n_in, int n_out, const int32_t* ids, 
                    float* y, void* stream);
 
 /// The two-stage head over 1..i8p_vhead_columns() columns.  `k` (device): the exact list's length, 1..kI8pKeepMax; 0
-/// scores every row exactly.  `scratch`: i8p_vhead_scratch_bytes(), zeroed once before first use (each call leaves it
-/// zeroed).
+/// scores every row exactly.  `scratch`: i8p_vhead_scratch_bytes(), zeroed once before first use (the histogram and its
+/// counter are reset between calls, and the other fields are overwritten before use).
 size_t i8p_vhead_scratch_bytes();
 int i8p_vhead_columns();
 void i8p_vhead(const void* planes, int n_in, int n_out, const void* x_key, int ncols, float* y, const int* k,

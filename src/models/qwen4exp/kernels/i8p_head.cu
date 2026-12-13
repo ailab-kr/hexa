@@ -12,6 +12,7 @@
 #include "basalt/log.hpp"
 
 #include <cuda_runtime.h>
+#include <math_constants.h>
 
 #include <algorithm>
 #include <atomic>
@@ -29,10 +30,15 @@ constexpr float VBIN = 8.0f;        // bins per logit unit, centred on zero
 constexpr int VTARGET = 2048;       // target disjoint warp-chunk maxima in the histogram (independent of SM count)
 constexpr int kListCap = 1024;      // rows per block of the exact pass over a list
 
+constexpr int kA3bRows = 248320;
+constexpr int kSeedRows = 1024;
+static_assert((kA3bRows - kSeedRows) % 16 == 0 && kSeedRows % WPB == 0);
+
 struct VScratch {   // the screen's last block clears the histogram and the counter for the next call
     unsigned hist[kCols][VHIST];
     float thr[kCols];
     unsigned done;
+    int2 edge[kCols];
 };
 
 // prefill/i8_gemm's epilogue (i8_value): the int32 sum, then the token's scale, then the row's
@@ -99,7 +105,7 @@ __device__ __forceinline__ void row_sums(const i8p::Block (&b)[2], const int4 (&
 // The exact pass.  Every row (k null or 0): one resident wave walks the rows (ids[i], or i), a warp a row, the next row
 // loaded while this one is computed.  Otherwise a slice of rows per block: the (row, column) pairs whose upper edge in y
 // reaches the column's threshold, a warp per listed row.
-template <int NC>
+template <int NC, bool Seed = false>
 __global__ void __launch_bounds__(NT) i8p_rows_kernel(const uint8_t* __restrict__ w, const float* __restrict__ sw,
                                                   const int8_t* x, const float* xs, float* __restrict__ y, int n_rows,
                                                   int ld, const int32_t* ids, int per_block, const int* __restrict__ k,
@@ -109,7 +115,10 @@ __global__ void __launch_bounds__(NT) i8p_rows_kernel(const uint8_t* __restrict_
     __shared__ uint32_t list[kListCap];
     __shared__ int cnt;
     const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
-    const int keep = k != nullptr ? __ldg(k) : 0;   // set before the launch
+    if constexpr (Seed) {   // plain launch, only for the greedy screen
+        if (*k != 1) return;
+    }
+    const int keep = Seed ? 0 : k != nullptr ? __ldg(k) : 0;   // set before the launch
     i8p::Block cur[2], nxt[2];
     if (keep == 0) {
         const int row0 = blockIdx.x * WPB + warp, stride = gridDim.x * WPB;
@@ -209,7 +218,7 @@ __global__ void __launch_bounds__(NT) i8p_screen_kernel(const uint8_t* __restric
     i8p::Block cur[2], nxt[2];
     if (keep != 0 && row0 < n_out) load_row<false, true>(w + (size_t) row0 * i8p::kRowBytes, lane, cur);   // constant
     pdl_wait();
-    if (keep == 0) return;   // the exact pass takes every row
+    if (keep == 0 || (keep == 1 && n_out == kA3bRows)) return;
     load_x<NC>(x, sx);
     if (tid < NC) {
         sa[tid] = xs[tid];
@@ -359,6 +368,88 @@ const float* row_scales(const void* planes, int n_out) {
     return basalt::prefill::i8::plane_scales(const_cast<void*>(planes), n_out, i8p::kIn);
 }
 
+// For greedy verification the maximum of an exact prefix is already a lower
+// bound on the winner. This lets half of the 128-value tiles skip two more
+// bits. Tile selection depends on K only, identically for every vocabulary row.
+__device__ __forceinline__ bool nibble_only(int tile) { return (tile & 3) < 2; }
+
+__global__ void greedy_bounds(Act x, int2* edge, float* threshold, const float* y, const int* keep) {
+    if (*keep != 1) return;
+    const int col = blockIdx.x;
+    int sum = 0, weighted = 0, magnitude = 0;
+    for (int j = threadIdx.x; j < i8p::kIn / 4; j += WARP) {
+        const int v = reinterpret_cast<const int*>(x.codes + col * i8p::kIn)[j];
+        const int mask = (nibble_only(j / (i8p::kTile / 4)) ? 15 : 3) * 0x01010101;
+        sum = __dp4a(v, 0x01010101, sum);
+        weighted = __dp4a(v, mask, weighted);
+        magnitude = __dp4a((int) __vabs4((unsigned) v), mask, magnitude);
+    }
+    sum = __reduce_add_sync(0xffffffffu, sum);
+    weighted = __reduce_add_sync(0xffffffffu, weighted);
+    magnitude = __reduce_add_sync(0xffffffffu, magnitude);
+    float mx = -CUDART_INF_F;
+    for (int i = threadIdx.x; i < kSeedRows; i += WARP) mx = fmaxf(mx, y[col * kA3bRows + i]);
+    for (int s = 16; s; s >>= 1) mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, s));
+    if (!threadIdx.x) {
+        // The unknown suffix of a code is in [0, mask]. Split by activation
+        // sign in integer arithmetic before applying the ordinary FP32 scales.
+        edge[col] = make_int2(-128 * sum + (weighted - magnitude) / 2, -128 * sum + (weighted + magnitude) / 2);
+        threshold[col] = isfinite(x.scales[col]) ? mx : -CUDART_INF_F;
+    }
+}
+
+// One CTA computes 16 rows for up to eight columns. Each warp accumulates
+// two 128-value tiles. All dot products and reductions are exact int32.
+__global__ void greedy_screen(const uint8_t* w, const float* sw, Act x, int cols, float* y, const int2* edge,
+                              float* threshold, const int* keep) {
+    if (*keep != 1) return;
+    const int lane = threadIdx.x & 31, warp = threadIdx.x / WARP, sub = lane % 4, row = lane / 4;
+    const int base = blockIdx.x * 16 + kSeedRows;
+    int c[4] = {};
+    __shared__ int4 parts[WPB][WARP];
+    static_assert(WPB == 8 && i8p::kIn == 2 * WPB * i8p::kTile);
+#pragma unroll
+    for (int i = 0; i < 2; ++i) {
+        const int tile = warp + i * WPB, b = tile * 4 + sub;
+        uint32_t l[2][8];
+#pragma unroll
+        for (int j = 0; j < 2; ++j) {
+            const uint8_t* r = w + (base + row + 8 * j) * i8p::kRowBytes;
+            i8p::Block block;
+            block.nib = __ldcs(reinterpret_cast<const uint4*>(r + i8p::nib_at(b)));
+            block.top = nibble_only(tile) ? make_uint2(0, 0) : __ldcs(reinterpret_cast<const uint2*>(r + i8p::top_at(b)));
+            i8p::hi6(block, l[j]);
+        }
+        const auto* q = reinterpret_cast<const uint32_t*>(x.codes + min(row, cols - 1) * i8p::kIn + b * 32);
+#pragma unroll
+        for (int j = 0; j < 8; j += 2)
+            asm volatile("mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+                         : "+r"(c[0]), "+r"(c[1]), "+r"(c[2]), "+r"(c[3])
+                         : "r"(l[0][j]), "r"(l[1][j]), "r"(l[0][j + 1]), "r"(l[1][j + 1]), "r"(q[j]), "r"(q[j + 1]));
+    }
+    parts[warp][lane] = make_int4(c[0], c[1], c[2], c[3]);
+    __syncthreads();
+    const int col = threadIdx.x / 16, r = threadIdx.x % 16;
+    if (col >= cols) return;
+    int dot = 0;
+#pragma unroll
+    for (int j = 0; j < WPB; ++j) {
+        const int4 part = parts[j][r % 8 * 4 + col / 2];
+        dot += r < 8 ? (col & 1 ? part.y : part.x) : (col & 1 ? part.w : part.z);
+    }
+    const int2 bounds = edge[col];
+    const float sx = x.scales[col], sr = sw[base + r];
+    y[col * kA3bRows + base + r] = i8_value(4 * dot + bounds.y, sx, sr);
+    float lower = i8_value(4 * dot + bounds.x, sx, sr);
+    for (int i = 8; i; i >>= 1) lower = fmaxf(lower, __shfl_xor_sync(__activemask(), lower, i, 16));
+    if (!r && isfinite(sx)) {
+        // Positive floats have increasing signed encodings. Negative floats
+        // have decreasing unsigned encodings, above every positive encoding.
+        if (lower >= 0) atomicMax(reinterpret_cast<int*>(threshold + col), __float_as_int(lower));
+        else atomicMin(reinterpret_cast<unsigned*>(threshold + col), __float_as_uint(lower));
+    }
+}
+
 // the exact pass over n_rows rows (ids, or every row), or with k the screen and the listed rows
 template <int NC>
 void launch(const uint8_t* w, const float* sw, Act x, float* y, int n_rows, int ld, const int32_t* ids, const int* k,
@@ -367,6 +458,13 @@ void launch(const uint8_t* w, const float* sw, Act x, float* y, int n_rows, int 
     grids<NC>(screen, grid);
     if (k != nullptr)
         launch_pdl(i8p_screen_kernel<NC>, dim3((unsigned) screen), dim3(NT), 0, s, w, sw, x.codes, x.scales, y, n_rows, k, vs);
+    if (k && n_rows == kA3bRows) {
+        // The graph reads keep on device. Only keep=1 substitutes the
+        // greedy screen for the histogram. All modes share the exact pass.
+        i8p_rows_kernel<NC, true><<<kSeedRows / WPB, NT, 0, s>>>(w, sw, x.codes, x.scales, y, kSeedRows, ld, nullptr, 0, k, nullptr);
+        greedy_bounds<<<NC, WARP, 0, s>>>(x, vs->edge, vs->thr, y, k);
+        greedy_screen<<<(kA3bRows - kSeedRows) / 16, NT, 0, s>>>(w, sw, x, NC, y, vs->edge, vs->thr, k);
+    }
     if ((long long) grid * kListCap < n_rows) grid = (n_rows + kListCap - 1) / kListCap;
     const int per_block = (n_rows + grid - 1) / grid;
     grid = (n_rows + per_block - 1) / per_block;
@@ -413,7 +511,7 @@ __global__ void __launch_bounds__(NT) i8p_pack_kernel(uint8_t* __restrict__ w, i
             uint32_t x = 0;
 #pragma unroll
             for (int j = 0; j < 4; ++j)
-                x |= ((uint32_t) ((u[i][8 * p + j] >> 2) & 15u) | ((uint32_t) ((u[i][8 * p + 4 + j] >> 2) & 15u) << 4))
+                x |= ((uint32_t) ((u[i][8 * p + j] >> 4) & 15u) | ((uint32_t) ((u[i][8 * p + 4 + j] >> 4) & 15u) << 4))
                      << (8 * j);
             nib[p] = x;
         }
@@ -425,7 +523,7 @@ __global__ void __launch_bounds__(NT) i8p_pack_kernel(uint8_t* __restrict__ w, i
 #pragma unroll
                 for (int k = 0; k < 4; ++k) {
                     const uint32_t v = u[i][16 * h + 4 * k + j];
-                    t |= (v >> 6) << (8 * j + 2 * k);
+                    t |= ((v >> 2)&3u) << (8 * j + 2 * k);
                     l |= (v & 3u) << (8 * j + 2 * k);
                 }
             top[h] = t;
