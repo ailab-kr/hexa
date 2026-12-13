@@ -512,12 +512,15 @@ void bf16_gemv_fp32_mmvf_pair(const float* x, int64_t ldx, const uint16_t* w0, f
     const cudaStream_t st = (cudaStream_t) stream;
     const int n_out = (int) (n0 + n1);
     const unsigned tiles = (unsigned) ((n_tok + 7) / 8);
-    if (tiles >= 2 && n_in == 2048 && mmvf_block_size(n_in) == 256) {
+    // A wide PLE key and value share one 2048-element input. Reuse the activation tile across eight
+    // weight rows even for one 5..8-token window, keeping the original FP32 reduction order.
+    const bool ple = n_tok >= 5 && n_tok <= 8 && n0 == 8192 && n1 == 2048;
+    if ((tiles >= 2 || ple) && n_in == 2048 && mmvf_block_size(n_in) == 256) {
         const int64_t wave = 2 * (int64_t) sm_count();
         auto pair_blocks = [&](int rb) -> int64_t {
             return ((n0 + rb - 1) / rb + (n1 + rb - 1) / rb) * (int64_t) tiles;
         };
-        const int rb = pair_blocks(8) <= wave ? 8 : pair_blocks(16) <= wave ? 16 : 32;
+        const int rb = ple || pair_blocks(8) <= wave ? 8 : pair_blocks(16) <= wave ? 16 : 32;
         const int b0_count = (int) ((n0 + rb - 1) / rb);
         const int b1_count = (int) ((n1 + rb - 1) / rb);
         const dim3 g2((unsigned) (b0_count + b1_count), tiles);

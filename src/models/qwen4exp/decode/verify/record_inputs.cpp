@@ -28,13 +28,18 @@ bool Verifier::WindowRecorder::ple_fork() {
             wait_flag_ge(v_.m_flag_ + 8, 1, v_.ple_s_);
             copy_from_mapped(v_.ple_, v_.m_ple_, (int64_t) T * N, v_.ple_s_);
         }
-        // the value projection on its own branch beside the key's: both stream beside layer 0's experts at once
-        cudaEventRecord(v_.ev_ple_val_, v_.ple_s_);
-        cudaStreamWaitEvent(v_.ple_s2_, v_.ev_ple_val_, 0);
-        bf16_gemv_fp32_mmvf_multi(v_.ple_, N, ss.ple.w.value_bf16, v_.ple_val_, N, N, N, T, v_.ple_s2_);
-        cudaEventRecord(v_.ev_ple_val_, v_.ple_s2_);
-        bf16_gemv_fp32_mmvf_multi(v_.ple_, N, ss.ple.w.key_bf16, v_.ple_key_, HC * N, N, HC * N, T, v_.ple_s_);
-        cudaStreamWaitEvent(v_.ple_s_, v_.ev_ple_val_, 0);
+        if (N == 2048 && HC == 4 && T >= 5 && T <= 8) {
+            bf16_gemv_fp32_mmvf_pair(v_.ple_, N, ss.ple.w.key_bf16, v_.ple_key_, HC * N, HC * N,
+                                     ss.ple.w.value_bf16, v_.ple_val_, N, N, N, T, v_.ple_s_);
+        } else {
+            // the value projection on its own branch beside the key's: both stream beside layer 0's experts at once
+            cudaEventRecord(v_.ev_ple_val_, v_.ple_s_);
+            cudaStreamWaitEvent(v_.ple_s2_, v_.ev_ple_val_, 0);
+            bf16_gemv_fp32_mmvf_multi(v_.ple_, N, ss.ple.w.value_bf16, v_.ple_val_, N, N, N, T, v_.ple_s2_);
+            cudaEventRecord(v_.ev_ple_val_, v_.ple_s2_);
+            bf16_gemv_fp32_mmvf_multi(v_.ple_, N, ss.ple.w.key_bf16, v_.ple_key_, HC * N, N, HC * N, T, v_.ple_s_);
+            cudaStreamWaitEvent(v_.ple_s_, v_.ev_ple_val_, 0);
+        }
         cudaEventRecord(v_.ev_ple_join_, v_.ple_s_);
     } catch (const std::exception& e) {
         err = std::string("verify PLE side: ") + e.what();

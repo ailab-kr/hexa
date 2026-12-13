@@ -6,6 +6,8 @@
 
 #include <cuda_runtime.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -36,6 +38,62 @@ size_t ndiff(const std::vector<float>& a, const std::vector<float>& b) {
     for (size_t i = 0; i < a.size(); ++i) c += std::memcmp(&a[i], &b[i], 4) != 0;
     return c;
 }
+// The solo PLE projects 2048 floats into 8192 key and 2048 value components. Rotate the activations
+// so the same token visits each position, including the change of kernel after four tokens.
+int ple_pair() {
+    constexpr int n = 2048, key = 8192, value = 2048, rows = key + value;
+    std::mt19937 rng(198);
+    std::normal_distribution<float> normal(0.f, 0.05f);
+    std::vector<float> x(8 * n);
+    std::vector<uint16_t> w(rows * n);
+    for (auto& a : x) a = normal(rng);
+    for (auto& a : w) a = f2bf16(normal(rng));
+    auto* dx = dalloc<float>(x.size());
+    auto* dw = dalloc<uint16_t>(w.size());
+    auto* dy = dalloc<float>(8 * rows);
+    ck(cudaMemcpy(dw, w.data(), w.size() * 2, cudaMemcpyHostToDevice), "PLE weights");
+    ck(cudaMemcpy(dx, x.data(), x.size() * 4, cudaMemcpyHostToDevice), "PLE activations");
+    for (int t = 0; t < 8; ++t)
+        k::bf16_gemv_fp32_mmvf(dx + t * n, dw, dy + t * rows, n, rows, nullptr);
+    const auto ref = down(dy, 8 * rows);
+    int bad = 0;
+    double max_abs = 0, max_rel = 0, peak = 0;
+    for (int r = 0; r < rows; ++r) {
+        double sums[8]{};
+        for (int i = 0; i < n; ++i) {
+            const uint32_t bits = uint32_t(w[r * n + i]) << 16;
+            float v;
+            std::memcpy(&v, &bits, 4);
+            for (int t = 0; t < 8; ++t) sums[t] += double(v) * x[t * n + i];
+        }
+        for (int t = 0; t < 8; ++t) {
+            const double err = std::abs(ref[t * rows + r] - sums[t]);
+            max_abs = std::max(max_abs, err);
+            if (sums[t] != 0) max_rel = std::max(max_rel, err / std::abs(sums[t]));
+            peak = std::max(peak, std::abs(sums[t]));
+        }
+    }
+    std::printf("PLE vs double: max abs %.6g relative %.6g\n", max_abs, max_rel);
+    if (!(max_abs <= 1e-5 * peak)) ++bad;
+    for (int width = 1; width <= 8; ++width) {
+        if (width > 1) std::rotate(x.begin(), x.end() - n, x.end());
+        ck(cudaMemcpy(dx, x.data(), x.size() * 4, cudaMemcpyHostToDevice), "rotate PLE");
+        ck(cudaMemset(dy, 0xff, 8 * rows * 4), "clear PLE");
+        k::bf16_gemv_fp32_mmvf_pair(dx, n, dw, dy, key, key, dw + key * n, dy + width * key, value, value,
+                                    n, width, nullptr);
+        const auto got = down(dy, width * rows);
+        for (int t = 0; t < width; ++t) {
+            const float* expected = ref.data() + ((t + 9 - width) % 8) * rows;
+            if (std::memcmp(expected, got.data() + t * key, key * 4) ||
+                std::memcmp(expected + key, got.data() + width * key + t * value, value * 4)) {
+                std::fprintf(stderr, "PLE pair mismatch at width %d row %d\n", width, t);
+                ++bad;
+            }
+        }
+    }
+    cudaFree(dy); cudaFree(dw); cudaFree(dx);
+    return bad;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -43,7 +101,7 @@ int main(int argc, char** argv) {
     std::mt19937 rng(7);
     std::normal_distribution<float> nd(0.f, 1.f);
     const int max_tok = 256;
-    int bad = 0;
+    int bad = ple_pair();
     for (const int n_in : {2048, 4096, 512}) {
         for (const int n_out : {32, 128, 257, 512, 2048}) {
             std::vector<uint16_t> w((size_t) n_out * n_in);
