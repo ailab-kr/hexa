@@ -101,9 +101,41 @@ class BenchFlags(unittest.TestCase):
     def test_seed_is_the_benchs_and_is_not_passed_to_the_engine(self):
         cmd = self.command("--seed", "7")
         self.assertNotIn("--seed", cmd)
-        for bad in ("0", "-3", "x"):
+        self.command("--seed", str(2**64 - 1))
+        for bad in ("0", "-3", "x", "1x", str(2**64)):
             r = subprocess.run([str(BENCH), "--model", "m.basalt", "--seed", bad], capture_output=True, text=True)
             self.assertEqual(r.returncode, 2)
+
+    @unittest.skipUnless(os.name == "posix", "uses a script as the benchmark engine")
+    def test_token_report_keeps_the_explicit_seed_exactly(self):
+        stub = self.fixtures / "engine"
+        stub.write_text("""#!/usr/bin/env python3
+import sys
+print("INFO batch_slots=1")
+print("INFO continuous=1")
+print("READY 12288 stop", flush=True)
+for line in sys.stdin:
+    if line.startswith("QUIT"):
+        break
+    if line.startswith("BGEN 0 "):
+        print("T 7")
+        print("BADM 0 1")
+        print("BDONE 0 1 stop 1 0 0 1", flush=True)
+""", encoding="utf-8")
+        stub.chmod(0o700)
+        args = [str(BENCH), "--engine", str(stub), "--model", "m.basalt", "--fixtures", str(self.fixtures),
+                "-t", "conv", "-o", "json"]
+        seed = str(2**64 - 1)
+        for extra in (["--token-ids", "--seed", seed], ["--token-ids"], ["--seed", seed]):
+            with self.subTest(extra=extra):
+                r = subprocess.run(args + extra, capture_output=True, text=True, timeout=20)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                report = json.loads(r.stdout)
+                if "--token-ids" in extra and "--seed" in extra:
+                    self.assertEqual(report["seed"], seed)
+                    self.assertEqual(report["results"][0]["token_ids"], [7])
+                else:
+                    self.assertNotIn("seed", report)
 
     def test_built_ins_are_minimal(self):
         cmd = self.command()

@@ -113,7 +113,7 @@ other slots' work and must not be summed across slots.
 | `--engine PATH`, `--fixtures DIR` | `basalt` beside the bench, `data/bench` | Binary and fixtures. |
 | `-o md` or `json` | md | Output format. |
 | `--power-label W` | read from the GPU | The power limit to print. |
-| `--logs DIR`, `--token-ids`, `--no-windows`, `--print-command` | | Logs, window stats, command printing. With -o json, --token-ids includes the ordered token_ids of each decode for exact comparisons. The IDs reveal generated text. |
+| `--logs DIR`, `--token-ids`, `--no-windows`, `--print-command` | | Logs, window stats, command printing. With -o json, --token-ids includes the ordered token_ids of each decode for exact comparisons. An explicit --seed is recorded as a decimal string in the top-level seed field. The IDs reveal generated text. |
 | `--hardware` | | Measure CPU, RAM and each GPU's link, then exit. |
 | `--community`, `--submitter NAME`, `--community-dir DIR` | | The community preset and its row, which names the model ([community runs](../community.md)). |
 
