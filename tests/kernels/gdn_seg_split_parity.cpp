@@ -1,6 +1,6 @@
 // tests/kernels/gdn_seg_split_parity.cpp - dec_gdn_gates, then dec_gdn_rec_seg_split (split kernel per segment, then
 // the norm), against dec_gdn_rec_seg (a cluster per head) bitwise: h, gates, betas, the raw qkv channels, y, y16 and the q8_1 rows, over
-// segment mixes up to the batch window's 16 rows, with and without SegDst, both widths and both output gates, the
+// segment mixes up to the batch window's 16 rows, with and without SegDst, all embedding widths and both output gates, the
 // norm in place (a.o == a.y), and tree segments (a parent per row).  dec_gdn_rec_seg is itself bitwise to dec_gdn_rec per segment (dec_gdn_parity).
 // Exit 77 without a GPU.
 #include "basalt/kernels/gdn_window.hpp"
@@ -63,7 +63,7 @@ struct Geo {
     int n_embd, h_k, h_v;
 };
 
-void run(const Geo& g, const std::vector<int>& seg, bool use_dst, GdnGate gate, bool in_place, bool tree = false) {
+void run(const Geo& g, const std::vector<int>& seg, bool use_dst, GdnGate gate, bool in_place, bool tree = false, bool solo = false) {
     const int SS = 128, C = 2 * g.h_k * SS + g.h_v * SS, VD = g.h_v * SS, E = g.n_embd;
     int rows = 0, max_n = 0;
     for (int n : seg) { rows += n; max_n = std::max(max_n, n); }
@@ -126,7 +126,10 @@ void run(const Geo& g, const std::vector<int>& seg, bool use_dst, GdnGate gate, 
     for (int p = 0; p < 2; ++p) {
         DecRecArgs b = a;
         b.h = o[p].h; b.gate = o[p].gate; b.beta = o[p].beta; b.y = o[p].y; b.y16 = o[p].y16; b.yq = o[p].yq;
-        if (p == 0) dec_gdn_rec_seg(b, d_rows, 0, (int) seg.size(), max_n, S0, dd[0]);
+        if (p == 0 && solo) {
+            b.state = states.front();
+            dec_gdn_rec(b, rows, S0);
+        } else if (p == 0) dec_gdn_rec_seg(b, d_rows, 0, (int) seg.size(), max_n, S0, dd[0]);
         else {
             b.o = o[p].o;
             dec_gdn_gates(b, rows, gates, S0);
@@ -143,7 +146,7 @@ void run(const Geo& g, const std::vector<int>& seg, bool use_dst, GdnGate gate, 
     ok = same("y16", o[0].y16, o[p].y16, (size_t) rows * VD * 2) && ok;
     ok = same("yq", o[0].yq, o[p].yq, yq_bytes) && ok;
     }
-    std::printf("n_embd %d segments", E);
+    std::printf("n_embd %d %s", E, solo ? "solo" : "segments");
     for (int n : seg) std::printf(" %d", n);
     std::printf("%s%s%s%s: %s\n", use_dst ? ", dst" : "", gate == GdnGate::Silu ? ", silu" : "", in_place ? ", in place" : "",
                 tree ? ", tree" : "", ok ? "bitwise" : "FAIL");
@@ -174,6 +177,11 @@ int main() {
     run(small, {6, 3}, true, GdnGate::Sigmoid, true);
     for (const auto& m : mixes) run(big, m, true, GdnGate::Silu, true, true);
     run(small, {8, 5, 3}, false, GdnGate::Sigmoid, false, true);
+    // Compare one continuous window with the split implementation, including quantized outputs.
+    const Geo narrow{2048, 16, 32};
+    for (int n : {8, 9, 12, 15, 16})
+        for (auto gate : {GdnGate::Sigmoid, GdnGate::Silu})
+            run(narrow, {n}, false, gate, false, false, true);
     std::printf("%s\n", fails ? "FAIL" : "PASS");
     return fails ? 1 : 0;
 }

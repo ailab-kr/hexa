@@ -206,17 +206,14 @@ bool parity_wide(cudaStream_t s, bool timing) {
         for (void* p : {(void*) s2, (void*) d_rows, (void*) hs, (void*) gs, (void*) bs, (void*) ys, (void*) qkv2, (void*) z2, (void*) x2})
             CK(cudaFree(p));
     }
-    // the commit of 12 rows at once against 8 then 4, and against the CPU
+    // Every accepted prefix of a wide window against two narrow commits and the CPU.
     double es = 0;
     {
-        const int keep = 12;
         const std::vector<float> hL = randn((size_t) W * C, 0.1f, rng), qL = randn((size_t) W * C, 1.f, rng),
                                  gL = randn((size_t) W * HV, 0.3f, rng), bL = randn((size_t) W * HV, 0.3f, rng);
         float *d_hL = upload(hL), *d_qL = upload(qL), *d_gL = upload(gL), *d_bL = upload(bL), *sa = upload(st0), *sb = upload(st0);
         int32_t* nk;
         CK(cudaMalloc(&nk, 12));
-        const int32_t ks[3] = {keep, 8, keep - 8};
-        CK(cudaMemcpy(nk, ks, sizeof ks, cudaMemcpyHostToDevice));
         auto commit = [&](float* st, int row0, int which, int max_n) {
             GdnCommitLayers a;
             a.state = st; a.h = d_hL + (size_t) row0 * C; a.qkv = d_qL + (size_t) row0 * C; a.gate = d_gL + (size_t) row0 * HV;
@@ -224,14 +221,20 @@ bool parity_wide(cudaStream_t s, bool timing) {
             a.C = C; a.h_k = HK; a.h_v = HV; a.n_layers = 1; a.n_keep = nk + which;
             gdn_commit_layers(a, s, 32, max_n);
         };
-        commit(sa, 0, 0, keep);
-        commit(sb, 0, 1, 8);
-        commit(sb, 8, 2, 4);
-        CK(cudaStreamSynchronize(s));
-        d += cmp_f("commit 12 vs 8+4", sa, sb, SF, ma);
-        const std::vector<float> cc = cpu_commit(st0, hL.data(), qL.data(), gL.data(), bL.data(), keep);
-        const std::vector<float> got = down(sa, SF);
-        es = max_err(got.data(), cc.data(), SF);
+        for (int keep = 0; keep <= W; ++keep) {
+            const int32_t ks[3] = {keep, std::min(keep, 8), std::max(0, keep - 8)};
+            CK(cudaMemcpyAsync(nk, ks, sizeof ks, cudaMemcpyHostToDevice, s));
+            CK(cudaMemcpyAsync(sa, st0.data(), SF * sizeof(float), cudaMemcpyHostToDevice, s));
+            CK(cudaMemcpyAsync(sb, st0.data(), SF * sizeof(float), cudaMemcpyHostToDevice, s));
+            commit(sa, 0, 0, W);
+            commit(sb, 0, 1, 8);
+            if (keep > 8) commit(sb, 8, 2, 8);
+            CK(cudaStreamSynchronize(s));
+            d += cmp_f("wide vs narrow commit", sa, sb, SF, ma);
+            const auto cc = cpu_commit(st0, hL.data(), qL.data(), gL.data(), bL.data(), keep);
+            const auto got = down(sa, SF);
+            es = std::max(es, max_err(got.data(), cc.data(), SF));
+        }
         for (void* p : {(void*) d_hL, (void*) d_qL, (void*) d_gL, (void*) d_bL, (void*) sa, (void*) sb, (void*) nk}) CK(cudaFree(p));
     }
     std::printf("wide windows (up to %d rows): rows across widths and segments %s; CPU max rel err conv %.2g recurrence %.2g "
