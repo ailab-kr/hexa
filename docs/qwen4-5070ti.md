@@ -394,6 +394,52 @@ A KV floor can move the tradeoff to startup. In two baseline runs with
 Both runs matched on 9,331 IDs and work counts, yet neither reproduced the
 9,318-token reference. Compare against a saved reference as well as a repeat.
 
+#### Worker split sensitivity
+
+On the same Core Ultra 7 270K Plus and single RTX 5070 Ti at 300 W, we
+screened a different CPU task split. Use the general generation command
+above with the eb6b348b benchmark, a 480 MiB reserve and the seeds below.
+A used the 7acaf54f engine with 16 workers. B used a local experiment on
+that revision with 19 workers. For NVFP4 experts with 2,048 input and 512
+intermediate dimensions, B set `gu_share` to 0.5 in
+`ExpertPool::split_multi_batch` before computing the part counts. This
+gives gate/up and down equal task budgets. The experiment kept the AVX2
+default of eight tasks per thread. This split is experimental and is not
+a preset. Both factors changed together.
+
+```text
+seed build tokens conv_ms struct_ms prose_ms tokens/s
+164 A 9318 5325.8 17558.2 9700.4 285.97
+164 B 9318 5222.5 17374.7 9569.5 289.68
+164 B 9318 5242.9 17389.8 9575.3 289.31
+164 A 9318 5631.3 17573.8 9770.8 282.57
+164 A 9318 5319.4 17504.7 9794.4 285.67
+164 B 9318 5230.5 17441.4 9570.7 289.00
+164 B 9318 5259.5 17412.5 9710.8 287.75
+164 A 9318 5302.3 17556.2 9743.4 285.81
+173 A 9359 5411.4 17777.7 9567.7 285.71
+173 B 9359 5282.4 17488.6 9328.1 291.57
+173 B 9359 5303.2 17473.5 9325.0 291.54
+173 A 9359 5338.8 17600.7 9471.2 288.76
+207 A 9445 6750.6 17509.5 8125.6 291.64
+207 B 9445 6707.7 17358.4 8030.0 294.27
+207 B 9445 6724.7 17389.2 8051.5 293.64
+207 A 9445 6786.1 17519.5 8143.0 291.08
+```
+
+Within each seed, all token IDs, finish reasons and work counts matched,
+and the cache held 6,694 GPU slots after KV growth. Pooling the two blocks
+on screening seed 164 gave 285.00 versus 288.93 tokens/s. The slowest A
+conversation took 5,631 ms. The held-out seeds gave 287.23 versus 291.55
+and 291.36 versus 293.96 tokens/s. Compare each B to its own A since
+different seeds generated different numbers of tokens.
+
+In a separate four-run ABBA replay of 300 short requests, elapsed times
+were 39.119, 39.064, 39.196 and 39.214 seconds. Median time to first token
+was 79.75, 80.11, 80.69 and 80.26 ms. All four runs matched 10,016 output
+IDs and passed all 168 labeled questions. The small throughput gain did
+not translate into consistently earlier first tokens.
+
 #### CPU expert rows on AVX-VNNI
 
 The AVX-VNNI and AVX-VNNI-INT8 NVFP4 kernels process one weight row at
