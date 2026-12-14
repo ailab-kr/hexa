@@ -31,9 +31,12 @@ int stand_in(const std::string& mode) {
         for (std::string line; std::getline(std::cin, line);) {
             if (line.rfind("QUIT", 0) == 0) break;
             if (line.rfind("GEN ", 0) == 0) std::cout << "T 0\r\nT 42\nDONE 2 1 1 2 stop 0 0\n";
-            else if (line.rfind("BGEN 0 1 ", 0) == 0) std::cout << "T 3\nBADM 0 0\r\n";
+            else if (line.rfind("BGEN 0 1 ", 0) == 0) std::cout << "T 3\nDONE 1 1 1 2 length 0 0 0 7 12\nBADM 0 0\r\n";
             else if (line.rfind("BGEN 0 2 ", 0) == 0) std::cout << "BT 0 3\nBDONE 0 2 stop 2 0 0 1\n";
-            else if (line.rfind("BGEN 0 3 ", 0) == 0) std::cout << "T 3\nBADM 0 1\nBT 0 0 248044\nBDONE 0 3 stop 2 1 1 1\n";
+            else if (line.rfind("BGEN 0 3 ", 0) == 0)
+                std::cout << "T 3\nDONE 1 1 1 2 length 0 0 0 3 4\nBADM 0 1\nBT 0 0 248044\nBDONE 0 3 stop 2 1 1 1 9 14 5\n";
+            else if (line.rfind("BGEN 0 5 ", 0) == 0)
+                std::cout << "BADM 0 2\nBT 0 1 2 3 4 5\nBDONE 0 5 length 3 1 2 3 11 15 7\n";
             else std::cout << "BT 0 3 bogus\nBDONE 0 1 stop 2 0 0 1\n";
             std::cout << std::flush;
         }
@@ -87,8 +90,12 @@ int main(int argc, char** argv) {
         check(e.request("", 2, {1}, d, &ids) && ids == std::vector<int32_t>{0, 42}, "GEN captures zero and preserves order");
         e.info["continuous"] = "1";
         check(e.request("", 1, {1}, d, &ids) && ids == std::vector<int32_t>{3}, "admission resets the previous IDs");
+        check(d.hits == 7 && d.lookups == 12, "admission-only request reports cache counts");
         check(e.request("", 3, {1}, d, &ids) && ids == std::vector<int32_t>{3, 0, 248044}, "slot combines T and packed BT");
+        check(d.hits == 12 && d.lookups == 18, "cache counts include admission and slot windows");
         check(e.request("", 2, {1}, d), "capture is opt-in");
+        check(d.hits == 0 && d.lookups == 0, "short BDONE clears prior cache counts");
+        check(e.request("", 5, {1}, d, &ids) && d.hits == 11 && d.lookups == 15, "slot-only counts exclude offloaded experts");
         check(!e.request("", 2, {1}, d, &ids) && !d.ok && !d.err.empty(), "missing output IDs fail capture");
         check(!e.request("", 4, {1}, d, &ids) && !d.ok && !d.err.empty(), "malformed output IDs fail capture");
         e.stop();

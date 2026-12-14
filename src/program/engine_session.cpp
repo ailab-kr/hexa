@@ -159,13 +159,13 @@ static bool finish_request(Done& d, const std::vector<int32_t>* token_ids) {
 
 bool Engine::request(const std::string& keys, long long max_new, const std::vector<int64_t>& ids, Done& d,
                      std::vector<int32_t>* token_ids) {
-    d = Done{};
     // a continuous engine (INFO continuous=1) runs every request in a slot, a lone one too: the bench measures that path
     const auto it = info.find("continuous");
     // (a scoring request, the quality suite's or the KLD gate's, stays a GEN: the engine scores only the solo session, whose
     // windows give a slot's bits)
     if (it != info.end() && it->second == "1" && keys.find(" score=") == std::string::npos && keys.find(" ppl") == std::string::npos)
         return slot_request(keys, max_new, ids, d, token_ids);
+    d = Done{};
     std::string msg = "GEN " + std::to_string(max_new) + keys + " ";
     msg.reserve(msg.size() + ids.size() * 7 + 2);
     for (size_t i = 0; i < ids.size(); ++i) {
@@ -212,6 +212,7 @@ bool Engine::request(const std::string& keys, long long max_new, const std::vect
 // <ms> <accepted> <offered> <windows>, whose time is the decode's (from the admission on).
 bool Engine::slot_request(const std::string& keys, long long max_new, const std::vector<int64_t>& ids, Done& d,
                           std::vector<int32_t>* token_ids) {
+    d = Done{};
     std::string msg = "BGEN 0 " + std::to_string(max_new) + keys + " ";
     for (size_t i = 0; i < ids.size(); ++i) {
         if (i) msg += ',';
@@ -232,6 +233,16 @@ bool Engine::slot_request(const std::string& keys, long long max_new, const std:
             long long read = 0, total = 0;
             double ms = 0;
             if (is >> read >> total >> ms) d.prompt_ms = ms;
+        } else if (line.rfind("DONE ", 0) == 0) {
+            // Admission reports its own expert counts, including requests that end at BADM.
+            std::istringstream is(line);
+            std::string field;
+            for (int i = 0; i < 9; ++i) is >> field;
+            long long hits, lookups;
+            if (is >> hits >> lookups) {
+                d.hits = hits;
+                d.lookups = lookups;
+            }
         } else if (line.rfind("BADM 0 ", 0) == 0) {
             if (d.prompt_ms <= 0) d.prompt_ms = secs(t0, Clock::now()) * 1000.0;
             if (line == "BADM 0 0") {   // done at its first token
@@ -251,6 +262,11 @@ bool Engine::slot_request(const std::string& keys, long long max_new, const std:
             d.decode_ms = std::atof(f[4].c_str());
             d.accepted = std::atoll(f[5].c_str());
             d.offered = std::atoll(f[6].c_str());
+            // BDONE counts only the subsequent slot windows. Older engines omit both fields.
+            if (f.size() > 9) {
+                d.hits += std::atoll(f[8].c_str());
+                d.lookups += std::atoll(f[9].c_str());
+            }
             return finish_request(d, token_ids);
         } else if (line.rfind("ERR", 0) == 0) {
             d.err = line;
