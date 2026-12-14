@@ -19,14 +19,16 @@ struct TierRestore {
     std::vector<Exchange> exchanges;
     std::vector<Move> moves;
     std::vector<Fill> fills;
+    std::vector<int> drops;   // additional RAM copies, released only after all reads complete
 
     // Equal-sized, fully populated slots. RAM can hold duplicates of GPU experts.
     // No device writes until both tables and the entire permutation check out.
     bool plan(int slots, std::span<const int32_t> before, std::span<const uint8_t> before_ram,
-              std::span<const int32_t> after, std::span<const uint8_t> after_ram) {
+              std::span<const int32_t> after, std::span<const uint8_t> after_ram, size_t retained = 0) {
         exchanges.clear();
         moves.clear();
         fills.clear();
+        drops.clear();
         const size_t n = before.size();
         if (slots < 0 || (size_t) slots > n || after.size() != n || after_ram.size() != n || before_ram.size() != n)
             return false;
@@ -44,7 +46,8 @@ struct TierRestore {
                 release.push_back((int) i);
             }
         }
-        if (save.size() != release.size() || std::find(goal.begin(), goal.end(), -1) != goal.end() ||
+        if (save.size() > release.size() || release.size() - save.size() != retained ||
+            std::find(goal.begin(), goal.end(), -1) != goal.end() ||
             std::find(owner.begin(), owner.end(), -1) != owner.end()) return false;
 
         // Pair each copy out with a RAM place we can release. Prefer uploading the
@@ -57,6 +60,7 @@ struct TierRestore {
             index[wanted] = (int) k;
             index[release[j]] = j;
         }
+        drops.assign(release.begin() + save.size(), release.end());
         // A departing expert with a RAM copy already has a reusable slot. Use it
         // instead of overwriting an expert that would have to be uploaded again.
         std::vector<int> free;
@@ -105,7 +109,9 @@ struct TierRestore {
         }
         for (int s = 0; s < slots; ++s) {
             if (owner[s] == goal[s]) continue;
-            if (owner[s] >= 0 || !before_ram[goal[s]]) return false;
+            const int id = goal[s];
+            const bool held = index[id] >= 0 && (size_t) index[id] >= save.size();
+            if (owner[s] >= 0 || (!before_ram[id] && !held)) return false;
             fills.push_back({goal[s], s});
         }
         return true;

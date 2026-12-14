@@ -500,7 +500,7 @@ private:
     // Single-slot replay experiment. Snapshot the physical placement, not individual swaps.
     struct RequestTiers {
         bool enabled{}, early{};
-        int64_t hits{}, misses{};
+        int64_t hits{}, misses{}, spares{};
         std::vector<int32_t> slots;
         std::vector<uint8_t> ram;
     } request_tiers_;

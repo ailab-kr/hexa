@@ -247,7 +247,10 @@ static bool restore_checks() {
             finish[ids[s]] = s;
             if (s < unique) ram[ids[s]] = 0;
         }
-        if (!plan.plan(slots, start, ram0, finish, ram)) return false;
+        const int retained = trial % 3 == 0 ? 0 : trial % 3 == 1 ? unique : unique / 2;
+        for (int s = 0; s < retained; ++s) ram[ids[s]] = 1;
+        if (plan.plan(slots, start, ram0, finish, ram, retained + 1)) return false;
+        if (!plan.plan(slots, start, ram0, finish, ram, retained) || plan.drops.size() != (size_t) retained) return false;
         for (const auto& x : plan.exchanges) {
             if (gpu[x.slot] != x.save || ram[x.save] || !ram[x.release]) return false;
             ram[x.save] = 1;
@@ -264,11 +267,15 @@ static bool restore_checks() {
             if (!ram[f.id]) return false;
             gpu[f.slot] = f.id;
         }
+        for (int id : plan.drops) {
+            if (!ram[id]) return false;
+            ram[id] = 0;
+        }
         if (ram0 != ram) return false;
         for (int s = 0; s < slots; ++s)
             if (gpu[s] != s) return false;
         if (!plan.plan(slots, start, ram0, start, ram0) || !plan.moves.empty() || !plan.exchanges.empty() ||
-            !plan.fills.empty()) return false;
+            !plan.fills.empty() || !plan.drops.empty()) return false;
         finish[ids[0]] = slots;
         if (plan.plan(slots, start, ram0, finish, ram)) return false;
     }

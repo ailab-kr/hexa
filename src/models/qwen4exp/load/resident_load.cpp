@@ -1,5 +1,6 @@
 #include "basalt/models/qwen4exp/shared_names.hpp"
 #include "context.hpp"
+#include "basalt/core/diag.hpp"
 
 namespace basalt::models::qwen4exp::generate {
 
@@ -44,9 +45,14 @@ int resident_load(Context& context) {
                 "limit or memory.stat), which the resident RAM mode (--resident-experts) sizes its copy of the "
                 "experts from");
         // --peer-exclusive: peer swaps take places too (an evicted peer expert goes to one)
-        if (adapt_fast_on)
-            src.set_spares(o.peer_exclusive ? o.adapt_swaps * kSatBoost + std::max(o.peer_adapt_swaps, o.adapt_swaps)
-                                            : o.adapt_swaps * kSatBoost);
+        if (adapt_fast_on) {
+            const int64_t peer_places = o.peer_exclusive ? std::max(o.peer_adapt_swaps, o.adapt_swaps) : 0;
+            // Single-slot tier replay can keep promoted copies until rollback. Bound the extra pinned
+            // memory even on large hosts, and leave explicit resident budgets unchanged.
+            const bool mirror = o.serve && !o.peer_exclusive && !o.resident_budget &&
+                                basalt::core::exp_flag("request_tiers", 0) != 0;
+            src.set_spares(o.adapt_swaps * kSatBoost + peer_places, mirror ? (3ull << 30) : 0);
+        }
         // the copy leaves the reserve free (or the legacy headroom, when larger), and the driver's tracking of the
         // buffers whose RAM is held for them
         const uint64_t reserve = basalt::core::plan_reserve(basalt::platform::ram_reserve());

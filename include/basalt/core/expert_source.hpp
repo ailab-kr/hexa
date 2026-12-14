@@ -333,7 +333,11 @@ public:
     // free place (`spare_take`), becomes the copy's (`spare_land`) once that copy has landed, and the incoming expert's
     // place joins the free ones (`spare_release`) once it is resident on the GPU: no host copy, no exchange buffer.
     // Call between verify windows (the pool reads the offsets during one).
-    void set_spares(int64_t n) { spares_want_ = n; }
+    // Optional uniform places use only room left after the complement, lending and required swaps.
+    void set_spares(int64_t n, uint64_t optional_bytes = 0) {
+        spares_want_ = n;
+        optional_spare_bytes_ = optional_bytes;
+    }
     int64_t spares_free() const { return (int64_t) spare_free_.size(); }
     /// A free place for `layer`'s blob (or `expert`'s exact v8 size when `expert >= 0`), or nullptr.
     uint8_t* spare_take(int64_t layer, uint64_t& off, int64_t expert = -1);
@@ -495,6 +499,7 @@ private:
     uint64_t xstage_blob_ = 0;
     int64_t exchanges_ = 0;
     int64_t spares_want_ = 0;
+    uint64_t optional_spare_bytes_ = 0;
     std::vector<std::pair<uint64_t, uint64_t>> spare_free_;   // (offset, capacity bytes) of free places
     std::unordered_map<uint64_t, uint64_t> spare_cap_;        // offset -> true slot capacity while taken or landed
     std::atomic<int64_t> file_reads_{0};

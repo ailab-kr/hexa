@@ -565,7 +565,9 @@ bool Engine::xq_advance(bool wait) {
         const bool ok = i >= xq_copy_ok.size() || xq_copy_ok[i] != 0;
         if (!ok) continue;
         host_res[(size_t) x.layer * g.n_expert + x.in] = x.slot;
-        if (x.xchg && !x.p2p) {
+        // Copies are already landed. Leave enough free places for a full saturated round.
+        const bool keep = request_tiers_.enabled && src.spares_free() >= (int64_t) o.adapt_swaps * kSatBoost;
+        if (x.xchg && !x.p2p && !keep) {
             if (nowait) xq_spare_released.emplace_back(x.layer, x.in);
             else src.spare_release(x.layer, x.in);
         }
@@ -703,9 +705,10 @@ bool Engine::restore_tiers() {
     const int64_t experts = g.n_expert;
     std::vector<uint8_t> ram(host_res.size());
     for (size_t i = 0; i < ram.size(); ++i) ram[i] = src.has_resident(i / experts, i % experts);
-    if (host_res == replay.slots && ram == replay.ram) return true;
+    if (host_res == replay.slots && ram == replay.ram) return src.spares_free() == replay.spares;
     TierRestore plan;
-    if (!plan.plan((int) xcache.slots(), replay.slots, replay.ram, host_res, ram)) {
+    const int64_t retained = replay.spares - src.spares_free();
+    if (retained < 0 || !plan.plan((int) xcache.slots(), replay.slots, replay.ram, host_res, ram, (size_t) retained)) {
         basalt::log::error("basalt serve", "the expert slot geometry changed during tier replay");
         return false;
     }
@@ -769,6 +772,9 @@ bool Engine::restore_tiers() {
     for (const auto f : plan.fills)
         if (!upload(f.slot, f.id)) return false;
     if (cudaStreamSynchronize(streams.in) != cudaSuccess) return false;
+    for (const int id : plan.drops)
+        if (!src.spare_release(id / experts, id % experts)) return false;
+    if (src.spares_free() != replay.spares) return false;
     for (size_t i = 0; i < ram.size(); ++i)
         if (replay.ram[i] != src.has_resident(i / experts, i % experts)) return false;
     host_res = replay.slots;

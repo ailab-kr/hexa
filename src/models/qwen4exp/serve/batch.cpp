@@ -90,6 +90,7 @@ bool Engine::round_begin(int running, std::string& e) {
         if (replay.enabled) {
             if (ba_win == 0) {
                 replay.slots = host_res;
+                replay.spares = src.spares_free();
                 replay.ram.resize(host_res.size());
                 for (size_t i = 0; i < host_res.size(); ++i)
                     replay.ram[i] = src.has_resident(i / g.n_expert, i % g.n_expert);

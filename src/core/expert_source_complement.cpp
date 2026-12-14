@@ -286,7 +286,19 @@ bool FileExpertSource::plan_cache_complement(
                                         "leave no room in the RAM budget for the %.2f GiB of places",
                          (double) bytes / 1073741824.0, (double) spare_bytes / 1073741824.0);
         spare_sizes.clear();
-    } else bytes += spare_bytes;
+    } else {
+        bytes += spare_bytes;
+        // Never displace a prompt slot, exceed a forced budget or consume a file-cache fallback's room.
+        if (optional_spare_bytes_ && spare_sizes.size() == 1 && !forced_budget && !what_fits && pin) {
+            auto& [blob, count] = spare_sizes.front();
+            const uint64_t step = stride(blob);
+            if (step) {
+                const uint64_t extra = std::min(optional_spare_bytes_, budget - bytes) / step;
+                count += (int64_t) extra;
+                bytes += extra * step;
+            }
+        }
+    }
 
     // The experts the GPU cache was filled from sit in the file cache and the mapping; give them back first, so the
     // arena below does not have to reclaim them while the drive is being read.
