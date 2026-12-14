@@ -78,6 +78,18 @@ public:
         busy_ = false;
     }
 
+    /// Drop request-local ids without touching an in-flight upload. Advance by a whole
+    /// ring and realign the next note to row zero. Even a late sent() for the old
+    /// staging leaves all rows dirty, including unused rows that must become -1.
+    void clear_context() {
+        if (at_ == 0) return;
+        for (int32_t& id : ring_) {
+            if (id >= 0) scored_[(size_t) id] = 0;
+            id = -1;
+        }
+        at_ = ((at_ + kRows - 1) / kRows + 1) * kRows;
+    }
+
     /// A token the scored rows lack takes the next row, in place of the oldest.
     void note(int32_t t) {
         if (t < 0 || (size_t) t >= scored_.size() || scored_[(size_t) t] != 0) return;

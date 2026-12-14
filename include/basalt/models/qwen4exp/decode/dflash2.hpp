@@ -104,6 +104,9 @@ public:
     /// The device bytes `bind` allocates for `head` after `load`: the int8 head's top-k scratch, or the logits and their
     /// log-prob scratch.
     uint64_t bind_bytes(const NativeHead& head, int64_t n_vocab) const;
+    /// Remove the previous request's extra draft candidates before noting a new prompt.
+    void clear_context() { vocab_map_.clear_context(); }
+
     /// A request's prompt: its latest tokens the list lacks take context rows (with a draft vocabulary).
     void note_prompt(const int32_t* ids, int64_t n);
     bool on() const { return w_ != nullptr; }

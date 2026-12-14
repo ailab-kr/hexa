@@ -210,6 +210,34 @@ static void rows() {
     const Dflash2CtxRows::Upload none = r.stage(stage.data());
     check(none.spans == 0 && !r.busy(), "nothing noted since: no upload");
 
+    // A new request starts while the last draft upload is still in flight.
+    r.note(6000);
+    const auto old = r.stage(stage.data());
+    const auto pending = stage;
+    r.clear_context();
+    r.note(5);
+    r.note(6001);
+    check(r.scored(5) == 1 && r.scored(6000) == 0 && r.row(0) == 6001 && consistent(r, nv),
+          "a fresh request keeps listed ids and starts its own context at row zero");
+    check(r.stage(stage.data()).spans == 0 && stage == pending && r.busy(),
+          "clearing context leaves the old staging intact");
+    dev.copy(old, stage.data());
+    r.sent(old);
+    r.released();
+    const auto fresh = r.stage(stage.data());
+    dev.copy(fresh, stage.data());
+    r.sent(fresh);
+    r.released();
+    check(same(dev, r) && r.stage(stage.data()).spans == 0,
+          "a late completion cannot hide the new request or leave stale device rows");
+    r.clear_context();
+    const auto empty = r.stage(stage.data());
+    dev.copy(empty, stage.data());
+    r.sent(empty);
+    r.released();
+    check(same(dev, r) && r.scored(6001) == 0 && consistent(r, nv),
+          "a request with only listed words also clears the device rows");
+
     // a prompt of new tokens, then tokens resident at entry: only the new ones take rows, and they survive
     Dflash2CtxRows m;
     m.reset(nv, base.data(), (int64_t) base.size());

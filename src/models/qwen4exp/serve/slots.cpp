@@ -643,6 +643,12 @@ int64_t Engine::slot_read(int b, const basalt::model::PrefillRequest& r, std::st
             mtp.begin_request(ids, last + 1);
         }
     }
+    // A single reproducible slot owns the whole draft list. Reset once per admission,
+    // before noting the full prompt, so other requests cannot train its draft windows.
+    if (df_on && claimed && o.batch == 1 && o.reproducible) {
+        dflash2.clear_context();
+        solo_cum_ = basalt::core::DraftCumAdapt(draft_table());
+    }
     if (df_on && claimed) dflash2.note_prompt(ids32, last + 1);   // its words the draft list lacks
     if (dm_on && claimed) dmtp.note_prompt(ids32, last + 1);
     if (!df_rings(b, e)) return 1;
