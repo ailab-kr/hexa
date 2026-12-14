@@ -651,10 +651,26 @@ static __global__ void mul_mat_q(
             offset_x += fastdiv(wt, sample_ratio)*stride_sample_x + fastdiv(zt, channel_ratio)*stride_channel_x;
         }
 
-        mul_mat_q_process_tile<type, J, fallback>
-            (xp, offset_x, y, offset_y, ids_dst_shared, dst, offset_dst, tmp_fixup,
-             stride_row_x, ncols_y, stride_col_dst,
-             tile_x_max_i, tile_y_max_j, kb0_start, kb0_stop, fixup);
+        // Keep the original stream-K partition. A short expert tail can use the narrow tile
+        // for its final store. Partial tiles still need the full stride in the fixup buffer.
+        const auto process = [&]<int width>(bool partial) {
+            mul_mat_q_process_tile<type, width, fallback>
+                (xp, offset_x, y, offset_y, ids_dst_shared, dst, offset_dst, tmp_fixup,
+                 stride_row_x, ncols_y, stride_col_dst,
+                 tile_x_max_i, tile_y_max_j, kb0_start, kb0_stop, partial);
+        };
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 1200
+        if constexpr (has_x_ptrs && type == GGML_TYPE_NVFP4 && !fallback && J > 8 && J <= 80) {
+            static_assert(I == ggml_cuda_mmq_get_I(type, 8, fallback));
+            static_assert(ITER_K == ggml_cuda_mmq_get_K_vram(type, 8, fallback));
+            static_assert(nwarps * warp_size == ggml_cuda_mmq_get_nthreads(type, 8, fallback));
+            if (!fixup && ids_dst && tile_y_max_j < 8) process.template operator()<8>(false);
+            else process.template operator()<J>(fixup);
+        } else
+#endif
+        {
+            process.template operator()<J>(fixup);
+        }
 
         if (fixup) {
             return;

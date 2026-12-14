@@ -280,6 +280,11 @@ bool format(Rig& rig, ggml_type t, bool list) {
         const Weights w(t, W, many, rng);
         mmq::load((int) t, W);
         mmq::quantize(rig.x_dev.as<float>(), nullptr, rig.xq.p, (int) t, C, C, rig.rows_max, rig.s);
+        if (t == GGML_TYPE_NVFP4 && W == 256) {
+            // Straddle the short tail boundary, including tails beyond the first tile.
+            for (int opt : {16, 32, 64, 80, 96})
+                rig.launch(w, {opt + 7, opt + 8, 9, 0, 1}, opt, "short tails", list, st);
+        }
         for (int opt = 8; opt <= 128; opt += 8) {
             // stream-k: a full tile, no rows, one row, a row less than the tile, two rows
             rig.launch(w, {opt, 0, 1, opt - 1, 2}, opt, "five experts", list, st);
