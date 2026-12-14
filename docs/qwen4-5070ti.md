@@ -363,6 +363,27 @@ and tokens per window fell from 2.49 to 2.43. Overall throughput was
 269.15 versus 269.20 tokens/s. Keep the default threshold and check
 `draft_windows.windows_without_drafts` alongside acceptance.
 
+#### Checking the structured answer
+
+For the standard Qwen `data/bench/struct.ids` task, use the pack's matching
+Hugging Face `tokenizer.json` and the Python `tokenizers` package. Pass
+two separate seeded JSON reports with `--token-ids` and the same decode
+tasks in the same order.
+
+```sh
+python -m tools.compare_bench_tokens A1.json B1.json \
+  --qwen-struct-tokenizer path/to/tokenizer.json
+```
+
+The `struct` results grade both runs independently, even if they emit the
+same wrong answer. Each repetition must stop with `<|im_end|>` and contain
+only an array of 200 objects. The check enforces key order, JSON types,
+the four-category cycle and the requested values. Duplicate keys fail.
+The overall comparison still requires identical token IDs and finish reasons
+on every task. Conversation and prose do not have answer keys here. Verify
+the fixture and tokenizer separately because a report does not include
+the prompt text.
+
 #### Checking placement across requests
 
 For a worker or kernel comparison, `--check-work` requires the same aggregate

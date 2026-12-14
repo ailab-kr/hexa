@@ -1,7 +1,9 @@
 import copy
+import json
 import unittest
+from unittest.mock import Mock
 
-from tools.compare_bench_tokens import compare
+from tools.compare_bench_tokens import check_struct, compare, grade_struct
 
 
 class BenchTokens(unittest.TestCase):
@@ -93,3 +95,41 @@ class BenchTokens(unittest.TestCase):
         for key, value in (("windows", 1), ("hits", True), ("hits", 2), ("accepted", -1), ("drafted", 1)):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 compare(self.a, dict(self.a, results=[dict(row, **{key: value})]), check_work=True)
+
+
+class StructuredAnswers(unittest.TestCase):
+    def setUp(self):
+        self.rows = [dict(id=i, name="item_" + str(i), category=["delta", "alpha", "beta", "gamma"][i % 4],
+                          value=7 * i, active=not i % 2, tags=["t1", "t2"]) for i in range(1, 201)]
+        self.text = json.dumps(self.rows)
+
+    def test_all_ordered_objects_and_exact_types(self):
+        self.assertEqual(grade_struct(self.text), dict(passed=True, objects=200, correct=200, first_wrong=None))
+        for change in (dict(id=True), dict(active=0), dict(value=7.0), dict(extra=""),
+                       dict(name="item_2"), dict(category="delta"), dict(tags=["t2", "t1"])):
+            row = {**self.rows[0], **change}
+            with self.subTest(change=change):
+                self.assertEqual(grade_struct(json.dumps([row, *self.rows[1:]])),
+                                 dict(passed=False, objects=200, correct=199, first_wrong=1))
+        last = dict(reversed(list(self.rows[-1].items())))
+        self.assertEqual(grade_struct(json.dumps([*self.rows[:-1], last]))["first_wrong"], 200)
+
+    def test_reject_wrong_length_ambiguous_or_wrapped_json(self):
+        for text in ("{}", self.text[:-1], "prefix " + self.text, self.text + " extra",
+                     self.text.replace('"id": 1,', '"id": 1, "id": 1,', 1),
+                     json.dumps(self.rows[:-1]), json.dumps(self.rows + self.rows[:1])):
+            self.assertFalse(grade_struct(text)["passed"])
+
+    def test_check_every_repetition_including_terminal_token(self):
+        tokenizer = Mock()
+        tokenizer.token_to_id.return_value = 9
+        tokenizer.decode.return_value = self.text
+        row = dict(test="tg struct", token_ids=[1, 9], repetition=1, finish="stop")
+        report = dict(results=[row, dict(row, repetition=2, finish="length"), dict(row, repetition=3, token_ids=[1])])
+        self.assertEqual([g["passed"] for g in check_struct(report, tokenizer)], [True, False, False])
+        tokenizer.decode.assert_called_once_with([1], skip_special_tokens=False)
+        with self.assertRaises(ValueError):
+            check_struct(dict(results=[]), tokenizer)
+        tokenizer.id_to_token.return_value = None
+        with self.assertRaises(ValueError):
+            check_struct(report, tokenizer)

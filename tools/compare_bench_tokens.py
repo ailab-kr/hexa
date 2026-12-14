@@ -5,7 +5,8 @@ tests by name and repetition, not by prompt contents or where each expert ran.
 Use --check-work for kernel A/B runs with full draft diagnostics. It also checks
 aggregate draft and cache counts. Use --check-cpu for runs with CPU expert
 work and --decode-timing. Equal totals cannot prove identical execution order.
-This check does not grade answers or certify speed.
+Optionally validate the Qwen structured JSON fixture against its answer key.
+Token equality alone cannot certify answer quality or speed.
 """
 import argparse
 import json
@@ -99,6 +100,53 @@ def compare(reference, candidate, *, check_work=False, check_cpu=False):
                 differences=differences)
 
 
+def grade_struct(text):
+    """Check the ordered objects requested by data/bench/struct.ids."""
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate JSON key")
+        return obj
+
+    try:
+        items = json.loads(text, object_pairs_hook=unique)
+    except (ValueError, RecursionError):
+        return dict(passed=False, error="invalid JSON or duplicate key")
+    if not isinstance(items, list):
+        return dict(passed=False, error="expected a JSON array")
+    errors = []
+    for i, item in enumerate(items[:200], 1):
+        expected = dict(id=i, name=f"item_{i}", category=("alpha", "beta", "gamma", "delta")[(i - 1) % 4],
+                        value=i * 7, active=i % 2 == 0, tags=["t1", "t2"])
+        # Preserve key order and distinguish JSON booleans from integers.
+        if not isinstance(item, dict) or list(item) != list(expected) or any(
+                type(item[k]) is not type(v) or item[k] != v for k, v in expected.items()):
+            errors.append(i)
+    return dict(passed=len(items) == 200 and not errors, objects=len(items),
+                correct=min(len(items), 200) - len(errors), first_wrong=errors[0] if errors else None)
+
+
+def check_struct(report, tokenizer):
+    end = tokenizer.token_to_id("<|im_end|>")
+    if end is None:
+        raise ValueError("expected a Qwen tokenizer with <|im_end|>")
+    results = []
+    for row in report["results"]:
+        if row["test"] != "tg struct":
+            continue
+        ids = row["token_ids"]
+        if any(tokenizer.id_to_token(i) is None for i in set(ids)):
+            raise ValueError("unknown token in structured output")
+        if row["finish"] != "stop" or ids[-1] != end:
+            grade = dict(passed=False, error="expected stop and terminal <|im_end|>")
+        else:
+            grade = grade_struct(tokenizer.decode(ids[:-1], skip_special_tokens=False))
+        results.append(dict(repetition=row["repetition"], **grade))
+    if not results:
+        raise ValueError("missing tg struct fixture")
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -107,12 +155,24 @@ def main():
                         help="require equal cache and draft counts per row, including draft_windows")
     parser.add_argument("--check-cpu", action="store_true",
                         help="also require equal CPU expert work on every row (implies --check-work)")
+    parser.add_argument("--qwen-struct-tokenizer", type=Path, metavar="TOKENIZER_JSON",
+                        help="also grade each standard Qwen tg struct result against all 200 expected objects")
     args = parser.parse_args()
     try:
         if args.reference.samefile(args.candidate):
             raise ValueError("expected two separate runs")
         reports = [json.loads(path.read_text(encoding="utf-8")) for path in (args.reference, args.candidate)]
         result = compare(*reports, check_work=args.check_work, check_cpu=args.check_cpu)
+        if args.qwen_struct_tokenizer:
+            try:
+                from tokenizers import Tokenizer
+                tokenizer = Tokenizer.from_file(str(args.qwen_struct_tokenizer))
+            except Exception as exc:
+                parser.error(f"cannot load Qwen tokenizer: {exc}")
+            grades = {label: check_struct(report, tokenizer)
+                      for label, report in zip(("reference", "candidate"), reports)}
+            result["struct"] = grades
+            result["passed"] &= all(g["passed"] for rows in grades.values() for g in rows)
     except (OSError, TypeError, KeyError, AttributeError, ValueError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2))
