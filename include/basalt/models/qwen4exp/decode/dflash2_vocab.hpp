@@ -48,6 +48,12 @@ inline bool dflash2_read_list(const FileRange& r, int64_t n_vocab, int top_k, st
     std::string why;
     const int64_t n_base = dflash2_list_base(ids.data(), (int64_t) ids.size(), n_vocab, top_k, why);
     if (n_base == 0) { err = std::string(tag) + ": the draft vocabulary " + why; return false; }
+    // Only a bounded pack section can have a second tier. A descending ID in a
+    // standalone list would otherwise silently discard the rest of the file.
+    if (r.whole() && (size_t) n_base != ids.size()) {
+        err = std::string(tag) + ": --draft-vocab token ids must be strictly increasing";
+        return false;
+    }
     ids.resize((size_t) n_base);
     base = std::move(ids);
     return true;

@@ -778,3 +778,43 @@ Pooled correct answers per second increased from 8.99 to 10.47. Token counts dif
 slightly, so exact final answers do not imply identical generation paths. The separate
 streaming check passed 40/40 each time with no consistent speed gain. These results
 apply to this short four-client workload on one card.
+
+### Optional Korean DFlash 2 vocabulary for Qwen4
+
+The drafter scores the first increasing tier of `mtp/draft_vocab` and a rotating set
+of context tokens. In the tested 35B NVFP4 pack only 36 of 6,793 token IDs that
+decode individually to text containing a Hangul syllable were in that first tier.
+You can keep all 40,282 base IDs and add the missing ones without repacking weights.
+From the repository root, with Python `tokenizers` installed, supply the matching
+model and tokenizer paths. The output file must be new.
+
+```sh
+python3 - MODEL.basalt TOKENIZER_DIR/tokenizer.json ko.bin <<'PY'
+from pathlib import Path
+import struct, sys
+from tokenizers import Tokenizer
+from tools.model_file import ModelFile
+
+pack, tokenizer, output = sys.argv[1:]
+model = ModelFile(pack)
+raw = model.read("mtp/draft_vocab")
+ids = [v for v, in struct.iter_unpack("<i", raw)]
+end = next((j for j in range(1, len(ids)) if ids[j] < ids[j - 1]), len(ids))
+tok = Tokenizer.from_file(tokenizer)
+base = set(ids[:end])
+assert len(base) == end and end and min(base) >= 0 and max(base) < tok.get_vocab_size()
+hangul = {i for i in tok.get_vocab().values() if any("가" <= c <= "힣" for c in tok.decode([i]))}
+rows = sorted(base | hangul)
+print(end, len(hangul), len(base & hangul), len(rows))
+with Path(output).open("xb") as f:
+    f.write(struct.pack(f"<{len(rows)}i", *rows))
+PY
+```
+
+Use `--drafter dflash2 --draft-vocab /absolute/path/to/ko.bin`, or put the path in
+`engine.draft-vocab` in a single-model server config. The file is one strictly
+increasing list of little-endian int32 IDs. Only use it with the tokenizer it was
+built for. Remove the setting to restore the embedded vocabulary. The target
+verifies every proposal. Different proposals can change verification windows
+and generated text even at temperature zero. Compare answer quality, repeated
+outputs, first visible token and total time on your workload before adoption.

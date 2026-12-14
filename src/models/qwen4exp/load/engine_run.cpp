@@ -272,6 +272,14 @@ int run_engine(Options& o, std::vector<program::GpuCard>& chosen_cards) {
     if (const auto code = cli::validate_kv_streaming(o)) return *code;
     basalt::core::qsa_set_kv_resident(o.kv_resident);
     const bool no_spec = cli::normalize_speculation_options(o);
+    if (!o.draft_vocab.empty()) {
+        if (o.dflash2.empty() || no_spec)
+            return fatal_start_error("--draft-vocab requires an active DFlash 2 drafter");
+        const basalt::core::FileRange list(o.draft_vocab);
+        if (list.size() == 0)
+            return fatal_start_error("--draft-vocab: missing or empty file: " + o.draft_vocab);
+        srcs.mtp_draft_vocab = list;
+    }
     basalt::core::layer_set_shared_early(true);
     {
         // the source tensors hold the PLE table (a pack without per-layer embeddings has neither it nor the layer's weights)

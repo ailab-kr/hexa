@@ -96,6 +96,7 @@ struct Options : CommonOptions {
     int spec_corrupt = model::flag_default::spec_corrupt;   // --spec-corrupt N > 0 replaces every Nth draft with a wrong token
     /// Names the model's draft layer when it has one (the file); empty means no drafter.
     std::string mtp;
+    std::string draft_vocab;      ///< optional DFlash 2 token list in the pack's int32 format
     std::string dflash2;          ///< the pack whose `dflash2` section is the drafter (set instead of `mtp`)
     std::string dmtp;             ///< the pack whose `dmtp` section drafts T2..T7 behind the MTP's T1 (set beside `mtp`)
     std::string drafter;          ///< --drafter: mtp, dflash2 or dmtp (empty: the dmtp drafter on one card when the pack has it, else the block drafter, else the MTP)

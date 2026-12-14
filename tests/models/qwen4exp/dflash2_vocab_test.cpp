@@ -58,7 +58,11 @@ static void lists() {
     std::vector<int32_t> valid;   // a base tier of 3,000 ascending ids, then an added tier from a lower id
     for (int32_t i = 0; i < 3000; ++i) valid.push_back(i + i / 3);
     for (int32_t i = 1; i < 500; i += 2) valid.push_back(i * 3 + 2);
-    const FileRange ok_list(fixture("valid", valid));
+    const auto path = fixture("valid", valid);
+    const FileRange ok_list(path, 0, valid.size() * sizeof(int32_t));
+    check(resolve(FileRange(path), nv, top).refused, "a standalone list cannot silently lose a second tier");
+    const auto single = resolve(FileRange(fixture("single", valid.data(), 3000 * sizeof(int32_t))), nv, top);
+    check(single.bind == Dflash2Head::Listed && !single.refused && single.n_base == 3000, "a standalone increasing list");
     Outcome o = resolve(ok_list, nv, top);
     check(o.bind == Dflash2Head::Listed && !o.refused && o.n_base == 3000,
           "a valid list: listed, its base tier read up to the first descent");
