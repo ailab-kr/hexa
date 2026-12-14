@@ -365,9 +365,14 @@ int decode(Context& context) {
     }
 
     if (routing != nullptr) {
-        std::fclose(routing);
+        const int closed = std::fclose(routing);
         drive.routing = nullptr;
-        cli::print_routing_dump(o.dump_routing, drive.calls);
+        routing = nullptr;
+        if (closed != 0 || drive.trace.failed) {
+            basalt::log::error("basalt generate", "failed to write routing trace %s", o.dump_routing.c_str());
+            return 1;
+        }
+        cli::print_routing_dump(o.dump_routing, drive.trace.records);
     }
     if (o.stage_timing) basalt::core::stage_timing_report(g.n_layers);
 

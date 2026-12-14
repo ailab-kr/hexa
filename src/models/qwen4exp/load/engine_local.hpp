@@ -3,6 +3,7 @@
 #pragma once
 
 #include "basalt/models/qwen4exp/shared_names.hpp"
+#include "routing_trace.hpp"
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -123,6 +124,7 @@ struct Drive {
     int64_t calls = 0;
     /// The routing trace: written once per layer from the calling thread, so it needs no lock.
     std::FILE* routing = nullptr;
+    RoutingTrace trace;
 };
 /// Layer split: every verify stage shares one Drive (its counters, usage and failure flags); the GPU plan, the expert
 /// cache and the PCIe share the pool uses for a layer are those of the stage that runs it.
