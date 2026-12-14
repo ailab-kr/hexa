@@ -255,6 +255,11 @@ bool Engine::stage_regions(size_t k, int b, std::vector<basalt::core::DeviceRegi
 
 size_t Engine::running_bytes(int b) {
     size_t n = kHeadBytes;
+    if (df_on && o.batch == 1 && o.reproducible) {
+        std::vector<basalt::core::DeviceRegion> draft;
+        dflash2.checkpoint_rings(draft, dflash2.config().window);
+        n += basalt::core::RunningState::sum(draft);
+    }
     std::vector<basalt::core::DeviceRegion> r;
     std::string err;
     for (size_t k = 0; k <= stages.size(); ++k) {
@@ -293,6 +298,7 @@ bool Engine::slot_running_state(int b, int64_t pos, bool save, basalt::core::Run
         if (n > 0) std::memcpy(s.head.data() + 3 * sizeof(int32_t), imgs.data(), (size_t) n * sizeof(VisImg));
     }
     if (!stage_regions(0, b, s.regions, e)) return false;
+    if (df_on && o.batch == 1 && o.reproducible) dflash2.checkpoint_rings(s.regions, pos);
     s.stream = nullptr;
     s.peer_regions.clear();
     s.further.clear();

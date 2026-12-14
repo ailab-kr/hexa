@@ -693,6 +693,14 @@ Result Session::prefill_chunk(const basalt::model::PrefillRequest& r) {
     return {Status::Error, err};
 }
 
+void Session::resumed_prompt(const int32_t* ids, int64_t n) {
+    // slot_read has already initialized a normal read. A folded suffix still
+    // needs the prompt's rare words and a fresh length rule for this request.
+    if (reading_ || !e_.df_on || e_.o.batch != 1 || !e_.o.reproducible) return;
+    e_.reset_draft_context();
+    e_.dflash2.note_prompt(ids, n);
+}
+
 void Session::end_prompt() {
     if (!reading_) return;
     reading_ = false;

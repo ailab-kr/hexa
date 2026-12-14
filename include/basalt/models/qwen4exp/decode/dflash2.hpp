@@ -31,6 +31,7 @@
 #include "basalt/kernels/dense_ops.hpp"
 #include "basalt/kernels/sampler.hpp"
 #include "basalt/kernels/window_gemm.hpp"
+#include "basalt/models/qwen4exp/decode/dflash2_ring.hpp"
 #include "basalt/models/qwen4exp/decode/dflash2_vocab_map.hpp"
 #include "basalt/models/qwen4exp/decode/layout.hpp"
 
@@ -89,6 +90,15 @@ public:
               int window_rows, std::string& err);
     /// One session's ring set, in bytes as it is allocated (one allocation).
     uint64_t ring_set_bytes() const;
+    // A single reproducible slot owns its rings from load. Checkpoint the rows
+    // the next proposal can read, in the same order for capture and restore.
+    void checkpoint_rings(std::vector<DeviceRegion>& out, int64_t pos) const {
+        const int64_t width = (int64_t) c_.n_kv * c_.head_dim;
+        for (const auto& layer : rings_[0]) {
+            dflash2_ring_regions(out, layer.k, width, cap_, c_.window, pos);
+            dflash2_ring_regions(out, layer.v, width, cap_, c_.window, pos);
+        }
+    }
     /// Session `sess` holds its ring set.
     bool has_rings(int sess) const { return sess >= 0 && (size_t) sess < rings_.size() && rings_[(size_t) sess][0].k != nullptr; }
     /// Allocates session `sess`'s ring set, zeroed before it returns, unless it holds one; on failure nothing is held. The

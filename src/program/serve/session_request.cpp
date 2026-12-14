@@ -279,6 +279,7 @@ void SessionRequest::retain_image() {
 
 Flow SessionRequest::prompt_end() {
     rt_.session().admissions_follow(runtime_.admit_hold);
+    if (resume > 0) rt_.session().resumed_prompt(ids32.data(), (int64_t) ids32.size());
     rt_.session().end_prompt();
     rt_.session().admissions_follow(false);
     return Flow::proceed;

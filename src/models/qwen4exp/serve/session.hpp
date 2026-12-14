@@ -15,6 +15,7 @@ public:
 
     basalt::model::Result decode_window(const basalt::model::DecodeRequest& r) override;
     basalt::model::Result prefill_chunk(const basalt::model::PrefillRequest& r) override;
+    void resumed_prompt(const int32_t* ids, int64_t n) override;
     void end_prompt() override;
     basalt::model::Result finish_slot() override;
     void admissions_follow(bool more) override { e_.keep_own_ = more; }

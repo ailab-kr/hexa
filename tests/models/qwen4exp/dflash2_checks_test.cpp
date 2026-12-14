@@ -2,6 +2,7 @@
 // negative, odd or outside the section is refused), the projection shapes it can round, the drafter shapes inside the
 // planner's limits and those its section can hold (host only, no pack file).
 #include "basalt/models/qwen4exp/decode/dflash2_checks.hpp"
+#include "basalt/models/qwen4exp/decode/dflash2_ring.hpp"
 
 #include <cstdio>
 #include <string>
@@ -22,6 +23,22 @@ static Json entry(const std::string& text) {
 }
 
 int main() {
+    {
+        uint16_t plane[8 * 3]{};
+        bool ok = true;
+        for (int pos = 0; pos <= 32; ++pos) {
+            std::vector<DeviceRegion> regions;
+            dflash2_ring_regions(regions, plane, 3, 8, 5, pos);
+            int row = std::max(0, pos - 5);
+            for (const auto& r : regions) {
+                ok &= r.bytes > 0 && r.bytes % 6 == 0;
+                for (size_t offset = 0; offset < r.bytes; offset += 6, ++row)
+                    ok &= static_cast<uint16_t*>(r.dev) + offset / 2 == plane + (row % 8) * 3;
+            }
+            ok &= row == pos && regions.size() <= 2;
+        }
+        check(ok, "checkpoints include only committed draft rows across ring wraps");
+    }
     const uint64_t sec = 1 << 20;
     uint64_t off = 7;
     Json ok = entry("{\"offset\": 4096, \"bytes\": 8192}");

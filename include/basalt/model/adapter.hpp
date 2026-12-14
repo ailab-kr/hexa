@@ -291,6 +291,9 @@ public:
     virtual Result prepare() { return {}; }
     /// The prompt is read: workspaces a part kept with `more` go back.
     virtual void end_prompt() {}
+    /// The complete prompt before ending a resumed read. A short suffix can go entirely
+    /// through decode windows, bypassing the usual initialization in prefill_chunk.
+    virtual void resumed_prompt(const int32_t*, int64_t) {}
     /// Complete slot-local work before reporting its decode time, including on cancellation.
     virtual Result finish_slot() { return {}; }
     /// Another admission's prompt read follows at once (until the next end_prompt): buffers the read holds may stay for it.
