@@ -24,12 +24,12 @@ void slot_counts() {
     // a solo window of slot 0: 3 drafts, 2 kept, 3 tokens sent; its lookups are its own
     s.lookups_begin({0, 0, 0, 0});
     s.window(0, 3, 2, 3);
-    s.lookups_end({8, 10, 2, 1});
+    s.lookups_end({8, 10, 2, 1, 1, 2, 3000000000LL});
     // a round of slots 0 and 2: both get its lookups
-    s.lookups_begin({8, 10, 2, 1});
+    s.lookups_begin({8, 10, 2, 1, 1, 2, 3000000000LL});
     s.window(0, 2, 2, 3);
     s.window(2, 1, 0, 1);
-    s.lookups_end({14, 20, 2, 1});
+    s.lookups_end({14, 20, 2, 1, 4, 6, 8000000000LL});
     const SlotTally* a = s.slot(0);
     const SlotTally* c = s.slot(2);
     CHECK(a && c && s.slot(1) && s.slot(1)->windows == 0);
@@ -44,8 +44,11 @@ void slot_counts() {
     const std::string lines = s.slot_lines();
     CHECK(lines == s.slot_line(0) + s.slot_line(1) + s.slot_line(2) || lines == s.slot_line(0) + s.slot_line(2));
     CHECK(s.slot_lines().empty());
+    CHECK(a->look.cpu_jobs == 4 && a->look.cpu_entries == 6 && a->look.cpu_blob_bytes == 8000000000LL);
+    CHECK(c->look.cpu_jobs == 3 && c->look.cpu_entries == 4 && c->look.cpu_blob_bytes == 5000000000LL);
     // a request starts in slot 0: from zero, and its line goes out
     s.start(0);
+    CHECK(s.slot(0)->look.cpu_jobs == 0 && s.slot(0)->look.cpu_entries == 0 && s.slot(0)->look.cpu_blob_bytes == 0);
     CHECK(s.slot(0)->windows == 0 && s.slot(0)->positions == 0);
     CHECK(s.slot_lines() == "XSLOT 0 0 0 0 0 0 0 -\n");
     // accepted never above offered, positions past the table clipped

@@ -298,6 +298,7 @@ void expert_pool_dispatch_multi(ExpertDispatch& d, const float* x_f, const int32
     int njobs = 0;
     const bool per_exp = native && lay.has_per_expert(d.layers);
     std::vector<NativeFmt> per_fmts;
+    int64_t mixed_bytes = 0;
     if (per_exp) per_fmts.reserve((size_t) n);
     for (int64_t t = 0; t < n_tok; ++t)
         for (int64_t j = 0; j < k; ++j) {
@@ -357,6 +358,7 @@ void expert_pool_dispatch_multi(ExpertDispatch& d, const float* x_f, const int32
                         d.fail_expert = e;
                         return;
                     }
+                    mixed_bytes += (int64_t) ef.bytes;
                     per_fmts.push_back(ef);
                     nj.fmt = &per_fmts.back();
                 } else {
@@ -392,6 +394,10 @@ void expert_pool_dispatch_multi(ExpertDispatch& d, const float* x_f, const int32
     d.ms_jobs += ms(c2, c3);
     d.ms_run += ms(c3, c4);
     if (njobs > 0 && n_tok > 12 && !d.fixed_costs) d.cpu_us_expert += 0.02 * (1e3 * ms(c3, c4) / (double) njobs - d.cpu_us_expert);   // (what the pool took a job: a wide window's)
+    // Count a shared expert once per job, even when it serves several token rows.
+    // Mixed layers use the selected expert's actual format, including its scale tail.
+    if (njobs > 0)
+        d.multi_blob_bytes += per_exp ? mixed_bytes : (int64_t) njobs * (int64_t) lay.fmt[(size_t) d.layers].bytes;
     d.multi_misses += njobs;
     ++d.layers;
     d.experts += n_tok * k;

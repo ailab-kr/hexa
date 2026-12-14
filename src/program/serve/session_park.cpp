@@ -265,8 +265,7 @@ void SessionRuntime::kv_ceiling_note() {
 }
 
 LookupCounts SessionRuntime::lookup_counts() {
-    const basalt::model::ModelSession::ExpertCounts c = sessions_[0]->expert_counts();
-    return {c.hits, c.lookups, c.offloaded, c.files};
+    return sessions_[0]->expert_counts();
 }
 
 }  // namespace basalt::program::serve

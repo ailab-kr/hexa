@@ -533,6 +533,22 @@ for a separate CPU wait stage. Otherwise the combine kernel can wait for
 the CPU itself and `waitCPU` understates that cost. Profiling changes kernel
 scheduling. Disable both options for speed comparisons.
 
+For a separate CPU work check, add `--decode-timing` to the engine options
+after `--` in the general generation command. When a slot used CPU experts,
+look for `basalt decode CPU experts` in its engine log.
+
+- **Routed entries** count token and expert pairs served by the CPU.
+- **Jobs** count groups of entries sharing one expert. A full group starts
+  a new job even if the expert is the same.
+- **Logical blob bytes** count the packed expert size once per job. This
+  measures the weight data assigned to the CPU. Cache reuse, prefetches
+  and other memory traffic can change physical DRAM reads.
+
+Use one slot to compare work per output token. Like expert cache counts,
+each participating slot includes the whole shared round. Summing across
+slots would double count shared work. The counters cover slot verification
+and exclude separate prompt processing.
+
 ### Short independent requests
 
 Use [short](configuration/qwen4-35b-5070ti-short.json) for a sequence of

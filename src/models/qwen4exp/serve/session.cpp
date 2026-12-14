@@ -736,13 +736,7 @@ Result Session::set_vram_reserve(int64_t mib, int64_t& expert_slots) {
 }
 
 Session::ExpertCounts Session::expert_counts() const {
-    const basalt::program::serve::LookupCounts c = e_.lookup_counts_now();
-    ExpertCounts o;
-    o.hits = c.hits;
-    o.lookups = c.lookups;
-    o.offloaded = c.offloaded;
-    o.files = c.files;
-    return o;
+    return e_.lookup_counts_now();
 }
 
 std::vector<Session::CardExperts> Session::experts_by_card() const { return e_.cards_experts(); }

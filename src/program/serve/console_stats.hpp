@@ -17,6 +17,8 @@
 // several slots share (a batch round) counts its lookups for each of them.
 #pragma once
 
+#include "basalt/model/expert_counts.hpp"
+
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -24,10 +26,7 @@
 
 namespace basalt::program::serve {
 
-/// The model's expert counts so far (ModelSession::ExpertCounts' fields).
-struct LookupCounts {
-    int64_t hits = 0, lookups = 0, offloaded = 0, files = 0;
-};
+using LookupCounts = basalt::model::ExpertCounts;
 
 struct SlotTally {
     static constexpr int kPositions = 16;
@@ -74,13 +73,17 @@ public:
     /// It ended: the lookups since lookups_begin go to every slot that had a window in it.
     void lookups_end(const LookupCounts& c) {
         const LookupCounts d{c.hits - look0_.hits, c.lookups - look0_.lookups, c.offloaded - look0_.offloaded,
-                             c.files - look0_.files};
+                             c.files - look0_.files, c.cpu_jobs - look0_.cpu_jobs, c.cpu_entries - look0_.cpu_entries,
+                             c.cpu_blob_bytes - look0_.cpu_blob_bytes};
         for (const int b : round_) {
             LookupCounts& l = at(b).look;
             l.hits += d.hits;
             l.lookups += d.lookups;
             l.offloaded += d.offloaded;
             l.files += d.files;
+            l.cpu_jobs += d.cpu_jobs;
+            l.cpu_entries += d.cpu_entries;
+            l.cpu_blob_bytes += d.cpu_blob_bytes;
         }
         round_.clear();
         look0_ = c;

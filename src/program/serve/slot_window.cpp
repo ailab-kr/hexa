@@ -510,6 +510,10 @@ void Runtime::end_slot(int b, const char* fin) {
                 (long long) lc.hits, (long long) lc.lookups, (long long) lc.offloaded);
     if (sl.decode_timing && sl.windows > 0) {
         const auto& timing = *sl.decode_timing;
+        if (lc.cpu_jobs > 0)
+            basalt::log::info("basalt decode CPU experts", "slot %d, shared rounds: %lld jobs, %lld routed entries, "
+                              "%lld logical blob bytes", b, (long long) lc.cpu_jobs, (long long) lc.cpu_entries,
+                              (long long) lc.cpu_blob_bytes);
         const auto adapt = slot_session(b).decode_adapt_stats();
         const double w = (double) sl.windows;
         basalt::log::info("basalt decode timing", "%lld windows, slot %d, avg T %.2f, %.2f tokens/window, "
