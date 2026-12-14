@@ -331,7 +331,7 @@ for run in A1 B1 B2 A2; do
     --prefill-cpu-share 0 --diag-tier-frozen > "$run.json" || exit 1
 done
 for run in B1 B2 A2; do
-  python -m tools.compare_bench_tokens A1.json "$run.json" || exit 1
+  python -m tools.compare_bench_tokens --check-work A1.json "$run.json" || exit 1
 done
 ```
 
@@ -362,6 +362,37 @@ from 65.0% to 70.5%, but windows with no proposals rose from 26 to 47
 and tokens per window fell from 2.49 to 2.43. Overall throughput was
 269.15 versus 269.20 tokens/s. Keep the default threshold and check
 `draft_windows.windows_without_drafts` alongside acceptance.
+
+#### Checking placement across requests
+
+For a worker or kernel comparison, `--check-work` requires the same aggregate
+expert hits, lookups, verification windows, drafts and acceptances per test,
+including the suffix split. It needs complete `draft_windows` diagnostics.
+Counts can match despite different execution order. When testing a new draft
+policy, compare IDs and finish reasons without this option and report the
+work changes separately.
+
+Check each engine log after warmup. The requested expert count can stay
+the same across runs while elastic KV changes the live count mid-request.
+
+```sh
+grep -E 'startup budget|the expert cache .* slots, in|decode expert cache hit rate' logs-*/engine.log
+```
+
+In a 16-worker repeat of the sequence above, the same experimental binary
+started with either 640 or 704 MiB in the reproducible KV budget. Growing
+KV from 4,096 to 8,184 cells took another 46 MiB. With 512 MiB reserved
+and 112 MiB for graphs, only 16 MiB remained in the first run. The cache
+shrank from 6,694 to 6,676 slots and stayed there when KV shrank. The
+second run kept all 6,694 slots. Both produced the same 7,230 structured
+tokens, but used 973 versus 972 verification windows. The following prose
+outputs differed at token 29 and ended at 1,105 versus 1,200 tokens.
+Do not compare the pooled rates across these two workloads.
+
+A KV floor can move the tradeoff to startup. In two baseline runs with
+`--kv-pool 8192`, the floor took 51 MiB and reduced the cache to 6,690 slots.
+Both runs matched on 9,331 IDs and work counts, yet neither reproduced the
+9,318-token reference. Compare against a saved reference as well as a repeat.
 
 #### CPU expert rows on AVX-VNNI
 
