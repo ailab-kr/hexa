@@ -1,8 +1,10 @@
 <h1 align="center"><img src="docs/brand/ailab-hexa.png" width="100%" alt="Hexa by ailab-kr"></h1>
-<p align="center"><strong>Local LLM inference on NVIDIA Blackwell GPUs</strong></p>
+<p align="center"><strong>Hexa · Adaptive Local Inference Engine</strong></p>
 <p align="center"><strong>English</strong> · <a href="README.ko.md">한국어</a> · <a href="docs/models/index.md">Models</a> · <a href="docs/configuration/index.md">Configuration</a> · <a href="CONTRIBUTING.md">Contributing</a> · Logo <a href="docs/brand/ailab-mark.svg">SVG</a> / <a href="docs/brand/ailab-mark.png">PNG</a></p>
 
-**Hexa** is an open-source inference engine from [ailab-kr](https://github.com/ailab-kr). Run models on your hardware, connect apps through OpenAI-compatible and Anthropic-compatible APIs, and [rerun the multilingual checks](docs/multilingual.md) to see how sampling settings affect accuracy and formatting.
+**Hexa** is an open-source inference engine from [ailab-kr](https://github.com/ailab-kr) for NVIDIA Blackwell GPUs. Run models on your hardware and connect apps through OpenAI-compatible and Anthropic-compatible APIs.
+
+**Our vision** is to deliver accurate answers sooner by adapting inference to the GPU, model, language and task. A short conversation and a difficult calculation need different amounts of reasoning. Our [six-stage roadmap](#roadmap) starts with measuring what reaches the user and checking that faster answers remain correct and reproducible.
 
 **Project status · Early development.** Hexa is a fork of [Basalt](https://github.com/jesdga95/basalt), which builds on [Strata](https://github.com/Niko1221/Strata). The name comes from the hexagonal columns found in cooling basalt. The native executable is still called `basalt` and model files keep their `.basalt` extension. Build from this repository to get Hexa's changes.
 
@@ -77,6 +79,39 @@ uv run --locked python -m tools.evaluate_replay qwen4 runs/first --save-answers
 ```
 
 For Python output questions, try the [Qwen4 coding preset](docs/models/qwen4-35b-a3b.md#python-output-tasks). It enables low reasoning effort when the request leaves the effort unset. For repeated short Python prompts, the [fast coding preset](docs/qwen4-code-speed.md) keeps low effort and changes which experts stay on the GPU.
+
+## Roadmap
+
+**Current focus · Stage 1.** We are validating how we score Korean conversation on Qwen4-35B-A3B NVFP4 with one RTX 5070 Ti (16 GB). The [visible output measurements](docs/evaluation.md#measure-visible-output-and-draft-acceptance) and [usage-based expert ranking](docs/fast-replay.md#choose-how-to-rank-experts-during-calibration) are available for experiments. Automatic selection by language and task is a research goal.
+
+| Stage | Work | How we decide to advance |
+| --- | --- | --- |
+| 1. Validate scoring | Check exact answers, unintended language switches, repetition and missing content. | Compare flags with independently reviewed examples. Publish false positives and misses for each language, including names and code. |
+| 2. Test expert placement | Calibrate which experts stay on the GPU using separate Korean prompts. | Alternate baseline and candidate runs on held-out requests. Require faster answer delivery with accuracy and replay consistency preserved. |
+| 3. Adapt reasoning | Reduce unnecessary reasoning in everyday conversation. Preserve verification for math, code and tool use. | Show fewer reasoning tokens on simple tasks and no accuracy loss on harder ones. |
+| 4. Tune DFlash2 | Measure draft acceptance separately during reasoning and visible output. Adjust verification length by confidence. | Show faster visible output and verify that accepted drafts preserve the target model's answers. |
+| 5. Prefetch experts | Keep shared experts resident and prefetch likely experts for each workload. | Show a net gain after transfers, eviction and restoration, including when the task changes. |
+| 6. Validate in the app | Replay complete turns through QuantumAI, including long-context and restart checks. | Meet both milestone 1 speed targets together in repeated runs with the same settings. Pass the quality and reproducibility checks. |
+
+### Performance goals
+
+These are **targets** for one active request. The first two milestones retain a 393,216-token context limit. Report actual input lengths separately and test retrieval near the limit. The four-slot example above is a separate workload.
+
+| Metric | Milestone 1 | Milestone 2 | Long-term research |
+| --- | ---: | ---: | ---: |
+| Generation, tokens/s | ≥250 | ≥350 | 1,000 |
+| Visible answer delivery, tokens/s | ≥170 | ≥250 | 700 |
+| Median time to first visible text | ≤400 ms | ≤250 ms | ≤100 ms |
+| Reasoning share in everyday chat | ≤20% | ≤15% | Varies by task |
+| DFlash2 draft acceptance | ≥60% | ≥70% | 85% |
+| Identical replies on replay | 100/100 | 300/300 | 1,000/1,000 |
+| Replies with unintended language mixing | <1% | <0.1% | 0 cases on the test set |
+
+**Why two speed targets?** The engine counts internal reasoning in generation. For delivery, we tokenize only the final answer and divide by the full time from turn submission to completion. Both rates use totals across the same requests. Longer reasoning can raise generation speed while making the user wait longer.
+
+We plan to screen changes on 10–30 cases, validate on 120–300 and reserve at least 1,000 unseen cases for release checks. Compare against the [BF16 reference](docs/precision/quality-suite.md) when numerical behavior changes. Publish failures alongside gains.
+
+Beyond Korean, we plan to test English, Japanese and Chinese across coding, office work and tool use. CUDA kernels, memory transfers and KV cache efficiency are priorities where profiling shows a bottleneck. A native one-million-token context remains an open research question.
 
 ## What Hexa changes
 
