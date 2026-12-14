@@ -175,7 +175,7 @@ int check(int n, int rows, bool gate, bool edge_scales, Mode mode, bool limited 
 
 // Zero inputs and quantizer-produced activation extremes (-127..+127) against extreme NVFP4 nibbles (0x7 = +6, 0xF = -6).
 int check_extremes(Mode mode) {
-    constexpr int n = 128, rows = 9, T = 8;
+    constexpr int n = 128, rows = 25, T = 8;
     const bool wide = mode == Mode::Avx512;
     const auto traits = wide ? ggml_get_type_traits_cpu_avx512 : ggml_get_type_traits_cpu_avx2;
     const auto* q = traits(GGML_TYPE_Q8_0);
@@ -186,8 +186,13 @@ int check_extremes(Mode mode) {
     for (size_t i = 0; i < weights.size(); i += 36) {
         for (int k = 0; k < 4; ++k) weights[i + k] = (uint8_t) (0x28 + (k & 7));
         const int pat = (int) ((i / 36) % 4);
-        for (int k = 4; k < 36; ++k)
-            weights[i + k] = pat == 0 ? 0x77 : pat == 1 ? 0xFF : pat == 2 ? 0x7F : (uint8_t) rng();
+        // Give each FP4 code a constant row in both projections. In particular, both
+        // zero codes must cancel the entire VNNI bias even against all +127 or -127.
+        const size_t row = (i / stride) % rows;
+        for (int k = 4; k < 36; ++k) {
+            if (row < 16) weights[i + k] = (uint8_t) (row * 0x11);
+            else weights[i + k] = pat == 0 ? 0x77 : pat == 1 ? 0xFF : pat == 2 ? 0x7F : (uint8_t) rng();
+        }
     }
     const size_t act_row = ggml_row_size(GGML_TYPE_Q8_0, n);
     std::vector<std::vector<uint8_t>> packed(T, std::vector<uint8_t>(act_row, 0));

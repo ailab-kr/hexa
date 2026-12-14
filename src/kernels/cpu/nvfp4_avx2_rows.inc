@@ -2,7 +2,7 @@
 // lanes.
 //
 // Included by nvfp4_avx2.cpp (BASALT_NVFP4_VNNI_INT8 0, BASALT_NVFP4_VNNI 0: `vpsignb` + `vpmaddubsw` + `vpmaddwd`),
-// nvfp4_avx2_dpbusd.cpp (BASALT_NVFP4_VNNI 1: the same products and four-wise sums by AVX-VNNI `vpdpbusd`) and
+// nvfp4_avx2_dpbusd.cpp (BASALT_NVFP4_VNNI 1: biased weights and exact correction by AVX-VNNI `vpdpbusd`) and
 // nvfp4_avx2_vnni.cpp (BASALT_NVFP4_VNNI_INT8 1: AVX-VNNI-INT8 `vpdpbssd` directly on the signed bytes), which name
 // the exported functions through BASALT_NVFP4_EXPORT.
 //
@@ -39,6 +39,9 @@ constexpr int kFusedRowTokens = (BASALT_NVFP4_VNNI || BASALT_NVFP4_VNNI_INT8) ? 
 // sub-blocks (1, 3) in yb, and Q8_0 scales (d0 on lanes 0..3, d1 on lanes 4..7) in d.
 struct alignas(32) TokBlk {
     __m256i ya, yb;
+#if BASALT_NVFP4_VNNI
+    __m256i ca, cb;
+#endif
     __m256 d;
 };
 
@@ -60,7 +63,7 @@ inline float hsum8(__m256 x) {
 
 // One decoded weight block: sub-blocks (0, 2) and (1, 3) and the matching scales.
 struct Blk {
-#if !BASALT_NVFP4_VNNI_INT8
+#if !BASALT_NVFP4_VNNI_INT8 && !BASALT_NVFP4_VNNI
     __m256i aa, ab;
 #endif
     __m256i wa, wb;
@@ -68,7 +71,13 @@ struct Blk {
 };
 
 inline Blk decode(const block_nvfp4* x) {
+#if BASALT_NVFP4_VNNI
+    // VPDPBUSD takes unsigned weights. Bias the 16 table entries once instead of signing
+    // each activation for every row. Both FP4 zero codes map to 12.
+    const __m128i v128 = _mm_add_epi8(_mm_loadu_si128((const __m128i*) kvalues_fp4), _mm_set1_epi8(12));
+#else
     const __m128i v128 = _mm_loadu_si128((const __m128i*) kvalues_fp4);
+#endif
     const __m256i values = _mm256_inserti128_si256(_mm256_castsi128_si256(v128), v128, 1);
     const __m256i m4b = _mm256_set1_epi8(0x0f);
     const __m256i q = _mm256_loadu_si256((const __m256i*) x->qs);
@@ -77,7 +86,7 @@ inline Blk decode(const block_nvfp4* x) {
     Blk b;
     b.wa = _mm256_shuffle_epi8(values, _mm256_unpacklo_epi64(lo, hi));
     b.wb = _mm256_shuffle_epi8(values, _mm256_unpackhi_epi64(lo, hi));
-#if !BASALT_NVFP4_VNNI_INT8
+#if !BASALT_NVFP4_VNNI_INT8 && !BASALT_NVFP4_VNNI
     b.aa = _mm256_sign_epi8(b.wa, b.wa);
     b.ab = _mm256_sign_epi8(b.wb, b.wb);
 #endif
@@ -97,6 +106,13 @@ inline void prep_tokens(const block_q8_0* const* y, int nb, TokBlk* tb) {
             TokBlk& dst = tb[(size_t) ib * NT + t];
             dst.ya = _mm256_permute2x128_si256(y0, y1, 0x20);
             dst.yb = _mm256_permute2x128_si256(y0, y1, 0x31);
+#if BASALT_NVFP4_VNNI
+            // Each group of four starts at -12 * sum(y). Adding sum((w + 12) * y)
+            // recovers the original signed dot before any float conversion.
+            const __m256i zero = _mm256_setzero_si256(), bias = _mm256_set1_epi8(12);
+            dst.ca = _mm256_sub_epi32(zero, _mm256_dpbusd_avx_epi32(zero, bias, dst.ya));
+            dst.cb = _mm256_sub_epi32(zero, _mm256_dpbusd_avx_epi32(zero, bias, dst.yb));
+#endif
             dst.d = _mm256_insertf128_ps(_mm256_castps128_ps256(_mm_set1_ps(h2f(y[t][2 * ib].d))),
                                          _mm_set1_ps(h2f(y[t][2 * ib + 1].d)), 1);
         }
@@ -125,11 +141,8 @@ inline void rows_dot(const block_nvfp4* const* w, int nb, const TokBlk* tb, floa
                 const __m256i pa = _mm256_dpbssd_epi32(_mm256_setzero_si256(), b[k].wa, ya);
                 const __m256i pb = _mm256_dpbssd_epi32(_mm256_setzero_si256(), b[k].wb, yb);
 #elif BASALT_NVFP4_VNNI
-                // one `vpdpbusd` for the products and the four-wise sums: bitwise `vpmaddubsw` + `vpmaddwd` with ones,
-                // whose int16 pair sums cannot saturate for these operands (|w| <= 12, |y| <= 127) - as in the
-                // AVX-512 kernel's `_mm512_dpbusd_epi32` and iq_avx2_rows.inc's iq_dot4.
-                const __m256i pa = _mm256_dpbusd_avx_epi32(_mm256_setzero_si256(), b[k].aa, _mm256_sign_epi8(ya, b[k].wa));
-                const __m256i pb = _mm256_dpbusd_avx_epi32(_mm256_setzero_si256(), b[k].ab, _mm256_sign_epi8(yb, b[k].wb));
+                const __m256i pa = _mm256_dpbusd_avx_epi32(tk[t].ca, b[k].wa, ya);
+                const __m256i pb = _mm256_dpbusd_avx_epi32(tk[t].cb, b[k].wb, yb);
 #else
                 const __m256i pa = _mm256_madd_epi16(_mm256_maddubs_epi16(b[k].aa, _mm256_sign_epi8(ya, b[k].wa)), ones);
                 const __m256i pb = _mm256_madd_epi16(_mm256_maddubs_epi16(b[k].ab, _mm256_sign_epi8(yb, b[k].wb)), ones);
