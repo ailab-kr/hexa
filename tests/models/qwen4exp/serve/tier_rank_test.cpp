@@ -1,3 +1,4 @@
+#include "models/qwen4exp/serve/tier_restore.hpp"
 #include "models/qwen4exp/serve/tier_rank.hpp"
 
 #include <algorithm>
@@ -224,7 +225,58 @@ void benchmark(const std::vector<Fixture>& tables) {
 }
 }  // namespace
 
+// Replay the transfer plan with each expert id standing for its immutable bytes.
+static bool restore_checks() {
+    using basalt::models::qwen4exp::serve::TierRestore;
+    TierRestore plan;
+    std::mt19937 rng(14392);
+    for (int trial = 0; trial < 1000; ++trial) {
+        const int n = trial == 999 ? kLayers * kExperts : 1 + (int) (rng() % 128);
+        const int slots = trial == 999 ? 6694 : 1 + (int) (rng() % n);
+        std::vector<int32_t> ids(n), start(n, -1), finish(n, -1), gpu(slots);
+        std::vector<uint8_t> ram0(n, 1), ram(n, 1);
+        for (int i = 0; i < n; ++i) ids[i] = i;
+        const int unique = (int) (rng() % (slots + 1));
+        for (int s = 0; s < slots; ++s) {
+            start[s] = s;
+            if (s < unique) ram0[s] = 0;
+        }
+        std::shuffle(ids.begin(), ids.end(), rng);
+        for (int s = 0; s < slots; ++s) {
+            gpu[s] = ids[s];
+            finish[ids[s]] = s;
+            if (s < unique) ram[ids[s]] = 0;
+        }
+        if (!plan.plan(slots, start, ram0, finish, ram)) return false;
+        for (const auto& x : plan.exchanges) {
+            if (gpu[x.slot] != x.save || ram[x.save] || !ram[x.release]) return false;
+            ram[x.save] = 1;
+            ram[x.release] = 0;
+            if (x.destination >= 0) gpu[x.destination] = x.release;
+        }
+        int tmp = -1;
+        for (auto m : plan.moves) {
+            const int value = m.from < 0 ? tmp : gpu[m.from];
+            if (m.to < 0) tmp = value;
+            else gpu[m.to] = value;
+        }
+        for (auto f : plan.fills) {
+            if (!ram[f.id]) return false;
+            gpu[f.slot] = f.id;
+        }
+        if (ram0 != ram) return false;
+        for (int s = 0; s < slots; ++s)
+            if (gpu[s] != s) return false;
+        if (!plan.plan(slots, start, ram0, start, ram0) || !plan.moves.empty() || !plan.exchanges.empty() ||
+            !plan.fills.empty()) return false;
+        finish[ids[0]] = slots;
+        if (plan.plan(slots, start, ram0, finish, ram)) return false;
+    }
+    return true;
+}
+
 int main() {
+    if (!restore_checks()) return 1;
     Comparison compare;
     if (!compare.check(Fixture(0, 0), "empty geometry", 96)) return 1;
     Fixture ties(kLayers, kExperts);

@@ -86,6 +86,22 @@ bool Engine::round_begin(int running, std::string& e) {
     if (batch_adapt) {
         const Clock::time_point ta = Clock::now();
         bool ok = true, acted = false;
+        auto& replay = request_tiers_;
+        if (replay.enabled) {
+            if (ba_win == 0) {
+                replay.slots = host_res;
+                replay.ram.resize(host_res.size());
+                for (size_t i = 0; i < host_res.size(); ++i)
+                    replay.ram[i] = src.has_resident(i / g.n_expert, i % g.n_expert);
+                replay.hits = drive.d.cache_hits;
+                replay.misses = drive.d.cache_refused;
+                replay.early = false;
+                std::fill(drive.d.usage.begin(), drive.d.usage.end(), 0.0f);
+            }
+            // Sample once after twelve windows. Defer adaptation for short, cache-friendly requests.
+            if (ba_win == 12)
+                replay.early = (drive.d.cache_refused - replay.misses) * 15 > drive.d.cache_hits - replay.hits;
+        }
         ++ba_win;
         // each step lands at its window count, whether or not the copies are done (the window waits for them): which
         // experts the GPU computes and which the CPU does round differently, so a swap landing when a copy happens to
@@ -117,7 +133,7 @@ bool Engine::round_begin(int running, std::string& e) {
                     }
                 }
                 acted = true;
-            } else if (ba_win % o.adapt_every == 0) {
+            } else if ((!replay.enabled || replay.early || ba_win > 64) && ba_win % o.adapt_every == 0) {
                 const int64_t np0 = xq_noplace;
                 ok = xq_round();
                 ba_swaps += (int64_t) xq.size();

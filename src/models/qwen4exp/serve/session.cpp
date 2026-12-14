@@ -747,4 +747,9 @@ bool Session::expert_map(int64_t& total, std::vector<uint8_t>& homes, std::vecto
 
 std::string Session::info_words() const { return e_.info_words(); }
 
+Result Session::finish_slot() {
+    if (!e_.restore_tiers()) return {Status::Error, "failed to restore the request's expert tiers"};
+    return {};
+}
+
 }  // namespace basalt::models::qwen4exp::serve

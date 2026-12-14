@@ -59,6 +59,14 @@ int Engine::init_slots() {
     solo_rule_.use_top1 = solo_rule_on_ && basalt::core::exp_flag("mtp_top1", 0) != 0;
     // adaptive tier rounds in the batch windows (routing counts from every row of every slot)
     batch_adapt = adapt_fast && !drive.d.usage.empty();
+    request_tiers_.enabled = basalt::core::exp_flag("request_tiers", 0) != 0;
+    if (request_tiers_.enabled && (!o.reproducible || !df_on || o.batch != 1 || !batch_adapt || o.diag_tier_frozen ||
+                                  !xq_across || peer.valid() || !stages.empty() || !src.complement_ready() ||
+                                  !src.complement_pinned() || src.spares_free() < 2)) {
+        basalt::log::error("basalt serve", "request tier replay requires one reproducible DFlash2 slot and adaptive "
+                           "uniform experts on a single GPU with a pinned RAM complement");
+        return 1;
+    }
     ba_win = ba_swaps = ba_rounds = ba_swaps_l = ba_rounds_l = ba_h_l = ba_m_l = ba_noplace = ba_ahead = ba_ahead_l = 0;
     ahead_ready_ = false;
     ba_ms = 0;

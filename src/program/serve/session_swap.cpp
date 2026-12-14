@@ -116,7 +116,7 @@ bool SessionRuntime::next_batch_window() {
         BSlot& sl = bs[(size_t) b];
         if (!sl.swapped) continue;
         if (sl.stop) {   // a stopped request ends without coming back (end_slot drops its swapped state and cache)
-            end_slot(b, "cancel");
+            if (!end_slot(b, "cancel")) return false;
             continue;
         }
         if (!swap_in(b)) break;
@@ -163,7 +163,7 @@ bool SessionRuntime::next_batch_window() {
             return false;
         }
         if (sl.stop) {   // a stopped request that cannot run its window ends here
-            end_slot(b, "cancel");
+            if (!end_slot(b, "cancel")) return false;
             continue;
         }
         pool_ready_[(size_t) b] = 0;
@@ -175,7 +175,7 @@ bool SessionRuntime::next_batch_window() {
     if (ready == 0 && newest >= 0) {
         basalt::log::warn("basalt serve", "KV pool: every running slot waits for room; slot %d's request ends at %lld positions",
                           newest, (long long) bs[(size_t) newest].p);
-        end_slot(newest, "room");
+        if (!end_slot(newest, "room")) return false;
         pool_ready_[(size_t) newest] = 1;
         std::fflush(stdout);
         sched_note();

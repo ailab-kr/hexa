@@ -497,6 +497,14 @@ private:
     bool logit_hash{};
     std::vector<float> lh_buf{};
     bool batch_adapt{};
+    // Single-slot replay experiment. Snapshot the physical placement, not individual swaps.
+    struct RequestTiers {
+        bool enabled{}, early{};
+        int64_t hits{}, misses{};
+        std::vector<int32_t> slots;
+        std::vector<uint8_t> ram;
+    } request_tiers_;
+    bool restore_tiers();
     int64_t ba_win{};
     int64_t ba_swaps{};
     int64_t ba_rounds{};

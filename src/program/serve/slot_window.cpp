@@ -497,12 +497,16 @@ bool Runtime::slot_window_end(int b, SlotWin& w) {
             }
         }
     }
-    if (fin != nullptr) end_slot(b, fin);
+    if (fin != nullptr && !end_slot(b, fin)) return false;
     std::fflush(stdout);
     return true;
 }
 
-void Runtime::end_slot(int b, const char* fin) {
+bool Runtime::end_slot(int b, const char* fin) {
+    if (const auto r = slot_session(b).finish_slot(); !r.ok()) {
+        std::printf("ERR %s\n", r.message.c_str());
+        return false;
+    }
     BSlot& sl = bs[(size_t) b];
     for (const std::string& l : gaps.take_lines()) basalt::log::raw_text(l);   // the last gap warning lines first
     if (const std::string sum = gaps.take_request_summary(b); !sum.empty()) basalt::log::raw_text(sum);
@@ -552,6 +556,7 @@ void Runtime::end_slot(int b, const char* fin) {
     sl.idle_busy = busy_now();
     sl.guard.reset();
     sl.decode_timing.reset();
+    return true;
 }
 
 void Runtime::drop_slot(int b) {

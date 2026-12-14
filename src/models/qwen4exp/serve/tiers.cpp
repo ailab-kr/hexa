@@ -2,6 +2,7 @@
 #include "basalt/models/qwen4exp/serve/usage_counts.hpp"
 #include "basalt/models/qwen4exp/shared_names.hpp"
 #include "engine.hpp"
+#include "tier_restore.hpp"
 
 namespace basalt::models::qwen4exp::serve {
 
@@ -193,6 +194,7 @@ bool Engine::rank_swaps(const SwapRankInput& input, bool across, size_t base, si
 // drafts; xq_round takes it if its arguments and the tables it read are unchanged by then.
 void Engine::rank_ahead() {
     ahead_ready_ = false;
+    if (request_tiers_.enabled && ba_win < 64) return;
     if (!batch_adapt || xq_stage != 0 || (ba_win + 1) % o.adapt_every != 0) return;
     const SwapRankInput input = rank_input();
     const size_t base = (size_t) o.adapt_swaps;
@@ -684,6 +686,98 @@ int Engine::init_tiers() {
     // a drain), and the RAM pages of its experts
     xq_unsettled = false;
     return 0;
+}
+
+// Finish the request before BDONE. No decode window runs while the table is being restored.
+bool Engine::restore_tiers() {
+    auto& replay = request_tiers_;
+    if (!replay.enabled || ba_win == 0) return true;
+    const auto start = Clock::now();
+    ba_join();
+    if (!xq_drain()) return false;
+    ba_win = 0;
+    ahead_ready_ = false;
+    xq_saturated = false;
+    std::fill(drive.d.usage.begin(), drive.d.usage.end(), 0.0f);
+
+    const int64_t experts = g.n_expert;
+    std::vector<uint8_t> ram(host_res.size());
+    for (size_t i = 0; i < ram.size(); ++i) ram[i] = src.has_resident(i / experts, i % experts);
+    if (host_res == replay.slots && ram == replay.ram) return true;
+    TierRestore plan;
+    if (!plan.plan((int) xcache.slots(), replay.slots, replay.ram, host_res, ram)) {
+        basalt::log::error("basalt serve", "the expert slot geometry changed during tier replay");
+        return false;
+    }
+
+    std::string err;
+    if (!ver.dm_presync(err)) return false;
+    ver.dm_fence(adapt_stream);
+    if (cudaStreamSynchronize(adapt_stream) != cudaSuccess) return false;
+    struct Transfers {
+        cudaStream_t in, out{};
+        void* scratch{};
+        ~Transfers() {
+            if (out) {
+                (void) cudaStreamSynchronize(out);
+                (void) cudaStreamDestroy(out);
+            }
+            (void) cudaStreamSynchronize(in);
+            if (scratch) (void) cudaFree(scratch);
+        }
+    } streams{adapt_stream};
+    if (cudaStreamCreateWithFlags(&streams.out, cudaStreamNonBlocking) != cudaSuccess) return false;
+    const auto bytes = (size_t) basalt::kernels::cpu::expert_layout().blob_size(0, 0);
+    auto upload = [&](int slot, int id) {
+        const auto* p = srcp->blob(id / experts, id % experts);
+        return p && cudaMemcpyAsync(xcache.device_slot(slot), p, bytes, cudaMemcpyHostToDevice, streams.in) == cudaSuccess;
+    };
+
+    // Two chunks share the RAM spares. Save the next chunk while uploading the
+    // preceding one. Neither its slot nor its RAM source can be reused early.
+    const size_t n = plan.exchanges.size();
+    const size_t chunk = (size_t) std::min<int64_t>(64, src.spares_free() / 2);
+    if (n && !chunk) return false;
+    std::vector<uint64_t> offsets(n);
+    for (size_t k = 0; n && k < n + chunk; k += chunk) {
+        const size_t first = k ? k - chunk : 0, last = std::min(n, k);
+        for (size_t t = k; t < std::min(n, k + chunk); ++t) {
+            const auto x = plan.exchanges[t];
+            auto* p = src.spare_take(x.save / experts, offsets[t], x.save % experts);
+            if (!p || cudaMemcpyAsync(p, xcache.device_slot(x.slot), bytes, cudaMemcpyDeviceToHost, streams.out) != cudaSuccess)
+                return false;
+        }
+        for (size_t t = first; t < last; ++t) {
+            const auto x = plan.exchanges[t];
+            if (x.destination >= 0 && !upload(x.destination, x.release)) return false;
+        }
+        if (cudaStreamSynchronize(streams.out) != cudaSuccess || cudaStreamSynchronize(streams.in) != cudaSuccess) return false;
+        for (size_t t = first; t < last; ++t) {
+            const auto x = plan.exchanges[t];
+            if (!src.spare_land(x.save / experts, x.save % experts, offsets[t]) ||
+                !src.spare_release(x.release / experts, x.release % experts)) return false;
+            srcp->release(x.release / experts, x.release % experts);
+        }
+    }
+
+    for (const auto m : plan.moves) {
+        if (m.to < 0 && !streams.scratch && cudaMalloc(&streams.scratch, bytes) != cudaSuccess) return false;
+        const void* from = m.from < 0 ? streams.scratch : xcache.device_slot(m.from);
+        void* to = m.to < 0 ? streams.scratch : xcache.device_slot(m.to);
+        if (cudaMemcpyAsync(to, from, bytes, cudaMemcpyDeviceToDevice, streams.in) != cudaSuccess) return false;
+    }
+    for (const auto f : plan.fills)
+        if (!upload(f.slot, f.id)) return false;
+    if (cudaStreamSynchronize(streams.in) != cudaSuccess) return false;
+    for (size_t i = 0; i < ram.size(); ++i)
+        if (replay.ram[i] != src.has_resident(i / experts, i % experts)) return false;
+    host_res = replay.slots;
+    if (d_res && res_put(d_res) != cudaSuccess) return false;
+    const auto loads = std::count_if(plan.exchanges.begin(), plan.exchanges.end(), [](const auto& x) { return x.destination >= 0; });
+    basalt::log::info("basalt tier replay", "downloads=%zu uploads=%zu moves=%zu restore_ms=%.3f", n,
+                      plan.fills.size() + (size_t) loads, plan.moves.size(),
+                      std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+    return true;
 }
 
 }  // namespace basalt::models::qwen4exp::serve
