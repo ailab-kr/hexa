@@ -177,6 +177,10 @@ int main(int argc, char** argv) {
                 ++failures;
                 continue;
             }
+            if (ly.gu == GGML_TYPE_NVFP4 && ly.dn == GGML_TYPE_NVFP4 && clamp == 0.f) {
+                failures += check_nvfp4_cpu(f, blob, 100 + l, "layer " + std::to_string(l) + " real", gpu());
+                continue;
+            }
             failures += check_blob(f, blob, 100 + l, "layer " + std::to_string(l) + " real", gpu());
         }
     } else {
