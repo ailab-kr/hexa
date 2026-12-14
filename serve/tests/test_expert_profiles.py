@@ -26,6 +26,19 @@ class Profiles(unittest.TestCase):
         self.assertEqual(merge([a, a]), a)
         self.assertEqual(merge([a, a, b]), a)
 
+    def test_reciprocal_rank_fusion(self):
+        a = profile([0, 1, 2, 3])
+        b = profile([2, 1, 3, 0])
+        self.assertEqual(merge([a, b]), profile([1, 2, 0, 3]))
+        self.assertEqual(merge([a, b], rrf_k=0), profile([2, 0, 1, 3]))
+        self.assertEqual(merge([b, a], rrf_k=0), merge([a, b], rrf_k=0))
+        self.assertEqual(merge([b, b], rrf_k=1023), b)
+        # Opposite rankings give symmetric ties at the ends and in the middle.
+        self.assertEqual(merge([a, profile([3, 2, 1, 0])], rrf_k=1023), profile([0, 3, 1, 2]))
+        for k in (-1, True, 1.5):
+            with self.subTest(k=k), self.assertRaises(ValueError):
+                merge([a, b], rrf_k=k)
+
     def test_invalid_profiles(self):
         a = profile([3, 2, 1, 0])
         for broken in (b"", a[:-1], a + b"x", b"\x02" + a[1:], a[:20] + a[24:28] + a[24:],

@@ -29,6 +29,20 @@ python tools/merge_expert_profiles.py general.prof work.prof data/profiles/qwen4
 
 The tool averages ranks with equal weights. Ties use layer and expert order. It validates the complete v1 ranking and inverse table and refuses to overwrite output. Matching dimensions alone cannot establish that two files came from the same model. Keep records of the model and all three input file hashes.
 
+The default orders experts by mean rank. When the workloads favor different
+experts, try reciprocal rank fusion to give more weight to high ranks in
+either profile.
+
+```sh
+python tools/merge_expert_profiles.py general.prof work.prof --rrf-k 1023 -o fused.prof
+```
+
+Each input contributes `1 / (K + rank)` with ranks starting at 1. Larger
+sums come first. Smaller nonnegative values of K give the highest ranks
+more influence. Both methods break ties by layer and then expert. Measure
+each workload separately on held-out prompts. A new placement can change
+the output even with a fixed seed.
+
 Copy [qwen4-replay-fast.json](configuration/qwen4-replay-fast.json) next to the pack, set the model name and replace `expert-profile` with the absolute path to `combined.prof`. Start the server with that config. The ranking is read at startup. No adaptive swaps or writes to the profile occur during replay.
 
 ## Check placement across restarts
