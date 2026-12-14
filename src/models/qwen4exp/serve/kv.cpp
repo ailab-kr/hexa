@@ -277,6 +277,12 @@ bool Engine::kv_drain(std::string& e) {
     if (!pipe_land(e) || !commit_settle(e) || !ver.wait_commit(e) || (pipe_batch_on && !ver_b.wait_commit(e)) || !finish_loan_return(true, e))
         return false;
     apply_pending(true);
+    // A replay snapshot names physical slots. Finish the current placement while those slots
+    // still exist. The next decode window snapshots the resized cache, even within one turn.
+    if (request_tiers_.enabled && !restore_tiers()) {
+        e = "elastic KV: failed to restore expert placement before resizing";
+        return false;
+    }
     if (!xq_drain()) { e = "elastic KV: an adaptive swap failed"; return false; }
     for (const PfPart& p : pf_parts)
         if (!p.lent.empty()) { e = "elastic KV: a prompt's loan is still out"; return false; }
