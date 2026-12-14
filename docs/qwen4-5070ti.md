@@ -446,6 +446,38 @@ isolation. This run does not establish an end-to-end speedup. A separate
 300-request greedy replay matched all 10,016 IDs and passed all 168 labeled
 questions on both builds.
 
+#### Unsigned AVX-VNNI dot products
+
+The AVX-VNNI path in 82aae3d6 adds 12 to each NVFP4 codebook value.
+For each group of four Q8 activations it initializes the integer accumulator
+to `-12 * sum(y)`. This cancels the offset exactly and lets every row reuse
+the same correction. The signed AVX-VNNI-INT8 path keeps its original dispatch.
+
+To isolate the unsigned path on the 270K Plus, the two **test builds** set
+both local `vnni8` selectors in `src/kernels/cpu/nvfp4_avx2.cpp` to false.
+A used the engine in 38237d58 and B used the row implementation in 82aae3d6.
+Repeat the general generation command above with the eb6b348b benchmark,
+16 workers throughout and a 480 MiB VRAM reserve. Keep the 6,694 GPU slots
+through KV growth. The RTX 5070 Ti power limit was 300 W. The rate divides
+9,318 tokens by the sum of the three decode times.
+
+```text
+block build conv_ms struct_ms prose_ms tokens/s
+1 A 5276.4 17519.5 9702.5 286.72
+1 B 5357.4 17557.8 9727.8 285.45
+1 B 5322.3 17534.2 9724.5 285.99
+1 A 5329.7 17563.0 9747.5 285.48
+2 A 5330.1 17614.4 9780.5 284.74
+2 B 5280.4 17503.2 9687.2 286.97
+2 B 5278.5 17527.5 9707.1 286.59
+2 A 5325.4 17478.2 9751.1 286.23
+```
+
+The two blocks gave opposite signs for the throughput change. All eight
+runs matched the saved reference on token IDs, finish reasons, expert hits,
+lookups and draft counts. The row optimization does not establish an
+end-to-end speedup on this host.
+
 ### Profiling one slot
 
 With `max-running` set to 1 and `profile` enabled, the solo verifier logs
