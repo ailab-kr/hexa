@@ -53,6 +53,11 @@ CASES = [
     ("ernie55", ["--max-running", "2"], 2, "unknown argument: --max-running"),
     ("-", ["--list-flags"], 2, "unknown argument: --list-flags"),                     # read before the flags, alone
     ("-", ["--max-new"], 2, "--max-new needs a value"),
+    ("qwen4exp", ["--diag-tier-frozen"], None, "qwen4exp.adapt_swaps=0"),
+    ("qwen4exp", ["--diag-tier-frozen"], None, "qwen4exp.adapt_swaps_given=true"),
+    ("qwen4exp", ["--diag-tier-frozen", "--adapt-swaps", "48"], None, "--diag-tier-frozen: --adapt-swaps 48 set to 0"),
+    ("qwen4exp", ["--peer-adapt-swaps", "7", "--diag-tier-frozen"], None, "qwen4exp.peer_adapt_swaps=0"),
+    ("qwen4exp", ["--reproducible", "--adapt-swaps", "48"], None, "qwen4exp.adapt_swaps=48"),
     ("qwen4exp", ["--deterministic"], None, "reproducible=true"),                     # a preset of five flags
     ("qwen4exp", ["--deterministic"], None, "diag_tier_frozen=true"),
     ("qwen4exp", ["--deterministic"], None, "qwen4exp.diag_fixed_experts=true"),
