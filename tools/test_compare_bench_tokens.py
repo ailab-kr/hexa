@@ -40,3 +40,37 @@ class BenchTokens(unittest.TestCase):
             self.b["results"][0]["token_ids"] = ids
             with self.assertRaises(ValueError):
                 compare(self.a, self.b)
+
+    def test_work_is_optional_and_ignores_timing(self):
+        for row in self.a["results"]:
+            row.update(hits=3, lookups=4, windows=1, drafted=2, accepted=1, draft_windows={
+                "windows_without_drafts": 0,
+                "suffix": dict(windows=0, drafted=0, accepted=0),
+                "non_suffix": dict(windows=1, drafted=2, accepted=1)})
+        b = copy.deepcopy(self.a)
+        b["results"][0]["decode_ms"] = 123
+        self.assertTrue(compare(self.a, b, check_work=True)["passed"])
+        b["results"][0]["hits"] -= 1
+        split = b["results"][1]["draft_windows"]
+        split["suffix"], split["non_suffix"] = split["non_suffix"], split["suffix"]
+        self.assertTrue(compare(self.a, b)["passed"])
+        result = compare(self.a, b, check_work=True)
+        self.assertFalse(result["passed"])
+        first, second = result["differences"]
+        self.assertIsNone(first["first_token_index"])
+        self.assertEqual(first["work_changes"], {"hits": [3, 2]})
+        self.assertEqual(second["work_changes"]["suffix.accepted"], [0, 1])
+
+    def test_work_requires_valid_counts_even_when_equal(self):
+        row = self.a["results"][0]
+        self.a["results"] = [row]
+        self.a["repetitions"] = 1
+        row.update(hits=0, lookups=1, windows=2, drafted=0, accepted=0)
+        with self.assertRaises(ValueError):
+            compare(self.a, self.a, check_work=True)
+        empty = dict(windows=0, drafted=0, accepted=0)
+        row.update(draft_windows=dict(windows_without_drafts=2, suffix=empty, non_suffix=empty))
+        self.assertTrue(compare(self.a, self.a, check_work=True)["passed"])
+        for key, value in (("windows", 1), ("hits", True), ("hits", 2), ("accepted", -1), ("drafted", 1)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                compare(self.a, dict(self.a, results=[dict(row, **{key: value})]), check_work=True)

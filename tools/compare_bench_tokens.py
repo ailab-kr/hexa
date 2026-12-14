@@ -2,7 +2,8 @@
 
 Use identical fixtures, tokenizer, settings and expert placement. The reports identify
 tests by name and repetition, not by prompt contents or where each expert ran.
-This checks output identity only. It does not grade answers or certify speed.
+Use --check-work for kernel A/B runs with full draft diagnostics. It also checks
+aggregate draft and cache counts, which cannot prove identical execution order. It does not grade answers or certify speed.
 """
 import argparse
 import json
@@ -37,7 +38,37 @@ def decode_rows(report):
     return rows
 
 
-def compare(reference, candidate):
+def work_counts(row):
+    """Require a complete breakdown so two missing traces cannot pass."""
+    def count(obj, key):
+        value = obj.get(key) if isinstance(obj, dict) else None
+        if type(value) is not int or value < 0:
+            raise ValueError(f"missing or invalid {key} counter")
+        return value
+
+    fields = ("windows", "drafted", "accepted")
+    counts = {key: count(row, key) for key in (*fields, "hits", "lookups")}
+    if not counts["windows"] or counts["hits"] > counts["lookups"]:
+        raise ValueError("invalid window or cache totals")
+    split = row.get("draft_windows")
+    empty = count(split, "windows_without_drafts")
+    counts["windows_without_drafts"] = empty
+    sources = ("suffix", "non_suffix")
+    for source in sources:
+        part = split.get(source)
+        windows, drafted, accepted = (count(part, key) for key in fields)
+        if accepted > drafted or windows > drafted or (drafted and not windows):
+            raise ValueError(f"inconsistent {source} counts")
+        for key in fields:
+            counts[f"{source}.{key}"] = part[key]
+    for key in fields:
+        total = sum(counts[f"{source}.{key}"] for source in sources)
+        if total + (empty if key == "windows" else 0) != counts[key]:
+            raise ValueError(f"inconsistent {key} total")
+    return counts
+
+
+def compare(reference, candidate, *, check_work=False):
     a, b = decode_rows(reference), decode_rows(candidate)
     if reference["seed"] != candidate["seed"] or list(a) != list(b):
         raise ValueError("different seed, tests, repetitions or run order")
@@ -45,11 +76,17 @@ def compare(reference, candidate):
     for (name, rep), row in a.items():
         other = b[name, rep]
         x, y = row["token_ids"], other["token_ids"]
-        if x == y and row["finish"] == other["finish"]:
+        changed = {}
+        if check_work:
+            left, right = work_counts(row), work_counts(other)
+            changed = {k: [v, right[k]] for k, v in left.items() if v != right[k]}
+        if not changed and x == y and row["finish"] == other["finish"]:
             continue
         first = next((i for i, (u, v) in enumerate(zip(x, y)) if u != v), min(len(x), len(y)))
         differences.append(dict(test=name, repetition=rep, first_token_index=first if x != y else None,
                                 lengths=[len(x), len(y)], finish_changed=row["finish"] != other["finish"]))
+        if changed:
+            differences[-1]["work_changes"] = changed
     return dict(passed=not differences, rows=len(a), reference_tokens=sum(r["tokens"] for r in a.values()),
                 differences=differences)
 
@@ -58,11 +95,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
     parser.add_argument("candidate", type=Path)
+    parser.add_argument("--check-work", action="store_true",
+                        help="require equal cache and draft counts per row, including draft_windows")
     args = parser.parse_args()
     try:
         if args.reference.samefile(args.candidate):
             raise ValueError("expected two separate runs")
-        result = compare(*(json.loads(path.read_text(encoding="utf-8")) for path in (args.reference, args.candidate)))
+        reports = [json.loads(path.read_text(encoding="utf-8")) for path in (args.reference, args.candidate)]
+        result = compare(*reports, check_work=args.check_work)
     except (OSError, TypeError, KeyError, AttributeError, ValueError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2))
