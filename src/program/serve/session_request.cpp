@@ -234,6 +234,10 @@ Flow SessionRequest::set_sampling() {
 // a slot's prompt lookup history: the conversation, then the token its first window feeds
 void SessionRequest::slot_init(BSlot& sl) {
     if (!rt_.lookup_on()) return;
+    // A single slot owns the batch policy. Prior lookup success can otherwise
+    // change which rows get verified even when timing feedback is disabled.
+    if (rt_.o.reproducible && rt_.o.batch == 1)
+        rt_.bpolicy.emplace(rt_.session().max_window(), 0.03, false, rt_.session().off_card_expert_share());
     if (!sl.sfx)
         sl.sfx = std::make_unique<basalt::spec::SuffixDrafter>(std::max(1, runtime_.o.suffix_draft), 64,
                                                                (size_t) runtime_.o.max_context + 4096);
