@@ -1,0 +1,31 @@
+{
+  "version": 2,
+  "models": [
+    {
+      "alias": "qwen4-code",
+      "model": "Qwen4-35B-A3B-NVFP4.basalt",
+      "kv": "int8",
+      "max-context": 12288,
+      "drafter": "dflash2",
+      "reasoning-effort": "low",
+      "gpu": "0"
+    }
+  ],
+  "engine": {
+    "ram-reserve-mib": 4096,
+    "max-running": 1,
+    "reproducible": true,
+    "adapt-swaps": 0,
+    "peer-adapt-swaps": 0,
+    "prefill-cpu-share": 0,
+    "diag-tier-frozen": true,
+    "expert-cache": 6694,
+    "expert-profile": "docs/configuration/qwen4-35b-serial-mixed.prof",
+    "vram-reserve-mib": 512,
+    "pool-workers": 16
+  },
+  "server": {
+    "port": 8080,
+    "host": "127.0.0.1"
+  }
+}

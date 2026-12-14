@@ -1,8 +1,9 @@
 # Qwen4-35B-A3B on one or two RTX 5070 Ti cards
 
-These optional configurations target the NVFP4 pack. Serial presets use one slot.
+These optional configurations target the NVFP4 pack. Serial presets and general use one slot.
 The others use four. All use INT8 KV and low reasoning. The long-document preset
-allows 393,216 tokens and the others allow 8,192. Serial mixed, short and 384K
+allows 393,216 tokens, general allows 12,288 and the others allow 8,192.
+Serial mixed, general, short and 384K
 use a [multilingual ranking](configuration/qwen4-35b-serial-mixed.prof).
 The remaining presets use a [code ranking](configuration/qwen4-35b-code.prof).
 Keep the rankings under
@@ -14,6 +15,7 @@ Keep the rankings under
 | One card | [1x](configuration/qwen4-35b-5070ti-1x.json) | Runs DFlash2 on GPU 0 with the model's automatic VRAM reserve |
 | One card, one request | [Serial](#single-request-generation) | More GPU experts and eight CPU workers for sequential generation |
 | One card, mixed prompts | [Serial mixed](#serial-generation-with-cuda-graphs) | One slot with a multilingual expert ranking |
+| One card, longer outputs | [General](#general-generation-on-a-cpu-with-spare-cores) | One slot with 16 CPU expert workers |
 | One card, short independent requests | [Short](#short-independent-requests) | One slot, skip parking conversations under 256 tokens |
 | One card, long documents | [384K](#long-documents-on-one-card) | DFlash2 with a 16,384-token prompt chunk limit |
 | One card, independent tasks | [Batch](#optional-batch-preset-for-four-independent-requests) | Optimized for four concurrent requests with no conversation reuse |
@@ -293,6 +295,73 @@ Pooled decode improved from 479.35 to 492.70 tokens/s (+2.79%).
 Wall time fell from 45.24 to 44.91 seconds across both starts.
 One control also exceeded 480. Compare paired runs on the same inputs
 when evaluating the change.
+
+### General generation on a CPU with spare cores
+
+Try [general](configuration/qwen4-35b-5070ti-general.json) for one request at
+a time on a host with enough CPU cores for 16 expert workers plus the host
+thread. It keeps the serial mixed ranking, requests 6,694 GPU expert slots
+and allows 12,288 tokens. Check the actual slot count in the log. More CPU
+workers can compete with other applications. Keep the eight-worker preset
+for short requests unless a local comparison supports switching.
+
+```sh
+bin/basalt serve --config models/qwen4-35b-5070ti-general.json
+```
+
+We measured the worker change alone with the same 12,288-token limit on
+both sides. The host was a Core Ultra 7 270K Plus running WSL2 with one
+RTX 5070 Ti 16 GB at 300 W, driver 621.12 and CUDA 13.3. The engine used
+d9eb26ed and the benchmark used eb6b348b. Run four fresh processes from
+the repository root with the same pack and fixtures.
+
+```sh
+for run in A1 B1 B2 A2; do
+  workers=8
+  if [ "${run#B}" != "$run" ]; then
+    workers=16
+  fi
+  bin/basalt-bench --fixtures data/bench --model models/Qwen4-35B-A3B-NVFP4.basalt \
+    --seed 164 --gpu 0 -t conv,struct,prose -o json --token-ids \
+    --engine bin/basalt --logs "logs-$run" -- \
+    --max-context 12288 --kv int8 --drafter dflash2 \
+    --expert-profile docs/configuration/qwen4-35b-serial-mixed.prof \
+    --expert-cache 6694 --pool-workers "$workers" --ram-reserve-mib 4096 \
+    --vram-reserve-mib 512 --reproducible --adapt-swaps 0 --peer-adapt-swaps 0 \
+    --prefill-cpu-share 0 --diag-tier-frozen > "$run.json" || exit 1
+done
+for run in B1 B2 A2; do
+  python -m tools.compare_bench_tokens A1.json "$run.json" || exit 1
+done
+```
+
+| Workers | Run order | Conversation | Structured | Prose | Pooled tokens/s |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 8 | A1, A2 | 156.14 | 389.10 | 115.07 | 268.55 |
+| 16 | B1, B2 | 163.49 | 406.43 | 122.39 | 282.15 |
+
+Overall decode rates in execution order were 267.40, 282.50, 281.79 and
+269.72 tokens/s. Pooling divides total tokens by total decode seconds
+(+5.1%). Structured generation accounts for 7,230 of 9,318 tokens per
+run. All four runs matched on token IDs, finish reasons, draft counts
+and expert hits. Hit rates were 69.8%, 82.9% and 54.7% respectively.
+Only the CPU worker count changed. The gain applies to these fixtures
+and this host. The comparison excludes loading and prefill, and identical
+output at one seed cannot establish accuracy relative to BF16.
+
+In a separate 300-request replay with no prompt reuse, the parsed general
+preset matched all 10,016 output IDs and passed all 168 labeled questions.
+Median time to first token increased from 69.0 to 80.3 ms, and total request
+time rose from 35.82 to 39.10 seconds. That control used 8,192 tokens, eight
+workers and a 256-token minimum for conversation caching. Several settings
+differ here, so this comparison cannot isolate the cause of the delay.
+
+An independent single-run check with eight workers raised the cumulative
+draft threshold (`--exp cum_scale=1.25`). Conversation acceptance rose
+from 65.0% to 70.5%, but windows with no proposals rose from 26 to 47
+and tokens per window fell from 2.49 to 2.43. Overall throughput was
+269.15 versus 269.20 tokens/s. Keep the default threshold and check
+`draft_windows.windows_without_drafts` alongside acceptance.
 
 ### Profiling one slot
 

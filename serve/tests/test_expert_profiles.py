@@ -89,6 +89,21 @@ class Profiles(unittest.TestCase):
                 self.assertEqual(words[words.index("--expert-profile") + 1],
                                  "docs/configuration/qwen4-35b-code.prof")
 
+    def test_general_serial(self):
+        path = ROOT / "docs/configuration/qwen4-35b-5070ti-general.json"
+        (args, _, words, _), = model_settings(build_parser(), ["--config", str(path)])
+        self.assertEqual((args.gpu, args.max_running, args.reasoning_effort), ("0", 1, "low"))
+        for flag in ("--reproducible", "--diag-tier-frozen"):
+            self.assertIn(flag, words)
+        for flag, value in {
+            "--max-context": "12288", "--kv": "int8", "--drafter": "dflash2",
+            "--expert-cache": "6694", "--pool-workers": "16",
+            "--expert-profile": "docs/configuration/qwen4-35b-serial-mixed.prof",
+            "--adapt-swaps": "0", "--peer-adapt-swaps": "0", "--prefill-cpu-share": "0",
+            "--vram-reserve-mib": "512", "--ram-reserve-mib": "4096",
+        }.items():
+            self.assertEqual(words[words.index(flag) + 1], value, flag)
+
     def test_batch_replay(self):
         path = ROOT / "docs/configuration/qwen4-replay-batch.json"
         (args, _, words, _), = model_settings(build_parser(), ["--config", str(path)])
