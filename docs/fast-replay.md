@@ -4,6 +4,21 @@ This optional example uses a fixed ranking of experts for a mixed GPU and system
 
 The normal server settings are unchanged. Start with [plain replay](replay.md) if the model fits entirely on the GPU or your build lacks the profile flags.
 
+## Choose how to rank experts during calibration
+
+By default the saved profile ranks GPU-resident experts first. This helps when resuming
+the same work. For a calibration set of independent requests you can instead rank by
+accumulated routing counts. In the calibration config set `engine.exp` to
+`"profile_by_usage=1"`. If `exp` already contains switches, append
+`,profile_by_usage=1` to the string. Keep adaptive swaps enabled and use a new
+`expert-profile-save` path. An existing file can change the initial placement.
+
+This experiment only affects the rank written when the Qwen4 engine saves a profile.
+It uses the same file format and breaks usage ties by the starting rank and then by
+expert index. Replay with `expert-profile` as usual. A different initial placement can
+change greedy outputs. Check exact answers, repeatability, visible text and latency on
+separate inputs before deploying a new ranking. Keep the old profile for rollback.
+
 ## Prepare two profiles
 
 1. Copy [qwen4-calibrate.json](configuration/qwen4-calibrate.json) beside your model. Set the model filename. Set `expert-profile-save` to a new, writable **absolute** path ending in `general.prof`. Use forward slashes in JSON on Windows. An existing profile can affect initial placement. Use a fresh filename for each run.

@@ -3,6 +3,7 @@
 // read back by read_expert_profile.  CPU only: no device is touched.
 #include "basalt/core/expert_cache.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -37,6 +38,12 @@ int main() {
     const std::vector<Pair> head = {{1, 1}, {0, 2}, {2, 3}, {0, 0}, {2, 0}, {1, 3}, {0, 1}, {0, 3}};
     for (size_t i = 0; i < head.size() && i < r.size(); ++i)
         check(r[i] == head[i], "resident by heat, then the rest by heat, then the prior, then the index");
+    const auto usage = basalt::core::rank_learned_profile(L, E, {}, heat, prior);
+    const std::vector<Pair> hottest = {{2, 3}, {1, 1}, {0, 0}, {0, 2}, {2, 0}, {1, 3}, {0, 1}};
+    check(usage.size() == 12 && std::equal(hottest.begin(), hottest.end(), usage.begin()),
+          "usage calibration ranks across tiers and breaks ties by the prior");
+    check(usage == basalt::core::rank_learned_profile(L, E, std::vector<uint8_t>(12), heat, prior),
+          "an empty residency mask gives every expert the same priority");
     // no counts at all: the resident ones, then the prior's order
     const std::vector<Pair> r0 = basalt::core::rank_learned_profile(L, E, resident, {}, prior);
     check(r0.size() == 12 && r0[0] == Pair(0, 2) && r0[1] == Pair(1, 1) && r0[2] == Pair(2, 0) &&
