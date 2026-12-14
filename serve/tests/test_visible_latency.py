@@ -3,9 +3,10 @@ import tempfile
 import unittest
 from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from tools.measure_visible_latency import main, read_stream
+from tools.measure_visible_latency import main, read_stream, serial_metrics
 
 
 def event(kind, **fields):
@@ -20,6 +21,38 @@ class VisibleLatencyTests(unittest.TestCase):
                  event("output_text.delta", delta="2"), event("completed", response={"status": "completed"})]
         self.assertEqual(read_stream(lines, 1), ("12", 250, 500))
         self.assertEqual(clock.call_count, 2)
+
+    @patch("tools.measure_visible_latency.perf_counter", side_effect=[1.1, 1.2, 1.5])
+    def test_visible_counts_use_original_answer_once(self, clock):
+        phases = {}
+        raw = " 가 "
+        calls = []
+
+        def encode(text, add_special_tokens):
+            calls.append((text, add_special_tokens))
+            return SimpleNamespace(ids=[1, 2, 3])
+
+        lines = [event("reasoning_text.delta", delta="private"),
+                 event("output_text.delta", delta=raw[:2]), event("output_text.delta", delta=raw[2:]),
+                 event("completed", response={"status": "completed",
+                                              "usage": {"output_tokens_details": {"reasoning_tokens": 7}}})]
+        answer, _, elapsed = read_stream(lines, 1, phases, SimpleNamespace(encode=encode))
+        self.assertEqual((answer, elapsed, calls), ("가", 500, [(raw, False)]))
+        self.assertEqual((phases["visible_tokens"], phases["reasoning_tokens"]), (3, 7))
+        self.assertNotIn("private", str(phases))
+
+    def test_serial_rates_require_all_samples_and_use_totals(self):
+        a = dict(visible_tokens=10, done_ms=250, reasoning_tokens=5,
+                 timings=dict(predicted_n=20, predicted_ms=100, draft_n=10, draft_n_accepted=8))
+        b = dict(visible_tokens=20, done_ms=750, reasoning_tokens=10,
+                 timings=dict(predicted_n=30, predicted_ms=400, draft_n=30, draft_n_accepted=12))
+        self.assertEqual(serial_metrics([a, b]), dict(visible_tps=30, generated_tps=100,
+                                                      draft_acceptance=0.5, reasoning_fraction=0.3))
+        self.assertEqual(serial_metrics([a, {}]), {})
+        bad = dict(b, visible_tokens=True, reasoning_tokens=31,
+                   timings=dict(b["timings"], predicted_ms=0, draft_n_accepted=31))
+        self.assertEqual(serial_metrics([a, bad]), {})
+        self.assertNotIn("draft_acceptance", serial_metrics([dict(timings=dict(draft_n=0, draft_n_accepted=0))]))
 
     def test_rejects_missing_text_or_failed_stream(self):
         delta = event("output_text.delta", delta="ok")

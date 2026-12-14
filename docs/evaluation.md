@@ -318,6 +318,31 @@ Rows retain fixture order. Check for errors and lost answers before comparing th
 A shorter batch can still raise individual latency. Worker count is included in the suite
 hash. Omit the option to preserve the original serial report for `compare_exact_speed`.
 
+### Measure visible output and draft acceptance
+
+Run the serial stream check against the local model alias and its matching tokenizer. The
+optional token count requires the Python `tokenizers` package.
+
+```sh
+python -m tools.measure_visible_latency --port 8080 --model qwen4-code --count 1 \
+  --tokenizer /path/to/tokenizer.json --report visible.json
+```
+
+The report records the tokenizer SHA-256. The `serial` rates use totals across the requests.
+
+- `visible_tps` counts the joined, unmodified answer once per response without special tokens.
+  Time runs from the start of the HTTP request through the completion event, including
+  prompt processing and reasoning. It excludes offline token counting and UI rendering.
+- `generated_tps` uses server generation tokens and decode time. `reasoning_fraction`
+  uses the reasoning count reported by the server.
+- `draft_acceptance` divides accepted proposals by all proposals. Shorter proposals can
+  raise this ratio while slowing delivery. Check both rates and exact answers together.
+
+With `--phases` alone the check skips retokenization. A missing or invalid counter in any
+request suppresses the affected aggregate. Incomplete streams fail the run. These short
+exact-answer fixtures measure the HTTP path. For conversation delivery use the final app
+text and the complete turn duration, including any relay delays.
+
 ### Isolate reasoning effort on Python questions
 
 Use identical token limits and keep the prompts, expected answers and decoding options fixed.
