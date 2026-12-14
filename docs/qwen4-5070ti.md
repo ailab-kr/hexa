@@ -549,6 +549,20 @@ each participating slot includes the whole shared round. Summing across
 slots would double count shared work. The counters cover slot verification
 and exclude separate prompt processing.
 
+With window logging enabled, `basalt-bench -o json` includes a `cpu_experts`
+object for each decode row with recorded CPU work. For two seeded,
+decode-only runs with `--token-ids` and `--decode-timing`, run
+
+```sh
+python -m tools.compare_bench_tokens --check-cpu A.json B.json
+```
+
+This includes `--check-work` and compares jobs, routed entries and logical
+blob bytes per row. Missing CPU summaries fail the check, including on
+GPU-only rows. For draft policy changes, compare token IDs and finish
+reasons without either work flag, then inspect the counters separately.
+Equal totals can hide differences between individual windows.
+
 ### Short independent requests
 
 Use [short](configuration/qwen4-35b-5070ti-short.json) for a sequence of

@@ -486,7 +486,15 @@ bool Runtime::slot_window_end(int b, SlotWin& w) {
             std::fputc('\n', f);
             // one line per skipped drafter launch (the K counter)
             if (w.sfx_skip > 0) std::fprintf(f, "K %d %d %d\n", w.sfx_skip, w.sfx_skip_k, s.max_window());
-            if (fin != nullptr) std::fflush(f);
+            if (fin != nullptr) {
+                if (sl.decode_timing) {
+                    const SlotTally* tl = stats.slot(b);
+                    if (tl && tl->look.cpu_jobs > 0)
+                        std::fprintf(f, "C %lld %lld %lld %lld\n", (long long) sl.windows, (long long) tl->look.cpu_jobs,
+                                     (long long) tl->look.cpu_entries, (long long) tl->look.cpu_blob_bytes);
+                }
+                std::fflush(f);
+            }
         }
     }
     if (fin != nullptr) end_slot(b, fin);

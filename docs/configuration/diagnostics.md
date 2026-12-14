@@ -50,6 +50,12 @@ promotions from peers) and evictions back to RAM, not refills of the peer cache.
 shared verify timings and the engine's adaptive totals while the slot was active. These may include
 other slots' work and must not be summed across slots.
 
+When both `--draft-log` and `--decode-timing` are active, a slot that used
+instrumented CPU experts ends its last window with a separate record
+`C windows jobs routed_entries logical_blob_bytes`. The window count covers
+the slot's verification rounds. See the [CPU work check](../qwen4-5070ti.md)
+for the counting rules and benchmark comparison.
+
 ## Dumps and speculation tests
 
 <!-- flag rows: engine -->

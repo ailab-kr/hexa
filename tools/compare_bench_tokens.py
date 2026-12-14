@@ -3,7 +3,9 @@
 Use identical fixtures, tokenizer, settings and expert placement. The reports identify
 tests by name and repetition, not by prompt contents or where each expert ran.
 Use --check-work for kernel A/B runs with full draft diagnostics. It also checks
-aggregate draft and cache counts, which cannot prove identical execution order. It does not grade answers or certify speed.
+aggregate draft and cache counts. Use --check-cpu for runs with CPU expert
+work and --decode-timing. Equal totals cannot prove identical execution order.
+This check does not grade answers or certify speed.
 """
 import argparse
 import json
@@ -38,7 +40,7 @@ def decode_rows(report):
     return rows
 
 
-def work_counts(row):
+def work_counts(row, check_cpu):
     """Require a complete breakdown so two missing traces cannot pass."""
     def count(obj, key):
         value = obj.get(key) if isinstance(obj, dict) else None
@@ -65,10 +67,16 @@ def work_counts(row):
         total = sum(counts[f"{source}.{key}"] for source in sources)
         if total + (empty if key == "windows" else 0) != counts[key]:
             raise ValueError(f"inconsistent {key} total")
+    if check_cpu:
+        cpu = row.get("cpu_experts")
+        for key in ("jobs", "routed_entries", "logical_blob_bytes"):
+            counts[f"cpu_experts.{key}"] = count(cpu, key)
+        if not 0 < cpu["jobs"] <= cpu["routed_entries"] or not cpu["logical_blob_bytes"]:
+            raise ValueError("inconsistent CPU expert counts")
     return counts
 
 
-def compare(reference, candidate, *, check_work=False):
+def compare(reference, candidate, *, check_work=False, check_cpu=False):
     a, b = decode_rows(reference), decode_rows(candidate)
     if reference["seed"] != candidate["seed"] or list(a) != list(b):
         raise ValueError("different seed, tests, repetitions or run order")
@@ -77,8 +85,8 @@ def compare(reference, candidate, *, check_work=False):
         other = b[name, rep]
         x, y = row["token_ids"], other["token_ids"]
         changed = {}
-        if check_work:
-            left, right = work_counts(row), work_counts(other)
+        if check_work or check_cpu:
+            left, right = work_counts(row, check_cpu), work_counts(other, check_cpu)
             changed = {k: [v, right[k]] for k, v in left.items() if v != right[k]}
         if not changed and x == y and row["finish"] == other["finish"]:
             continue
@@ -97,12 +105,14 @@ def main():
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--check-work", action="store_true",
                         help="require equal cache and draft counts per row, including draft_windows")
+    parser.add_argument("--check-cpu", action="store_true",
+                        help="also require equal CPU expert work on every row (implies --check-work)")
     args = parser.parse_args()
     try:
         if args.reference.samefile(args.candidate):
             raise ValueError("expected two separate runs")
         reports = [json.loads(path.read_text(encoding="utf-8")) for path in (args.reference, args.candidate)]
-        result = compare(*reports, check_work=args.check_work)
+        result = compare(*reports, check_work=args.check_work, check_cpu=args.check_cpu)
     except (OSError, TypeError, KeyError, AttributeError, ValueError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2))

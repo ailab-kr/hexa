@@ -126,7 +126,12 @@ struct DraftCounts {
     long long windows = 0, offered = 0, accepted = 0;
 };
 
+struct CpuExpertWork {
+    long long jobs = 0, entries = 0, blob_bytes = 0;
+};
+
 struct WinStats {
+    CpuExpertWork cpu;
     DraftCounts non_suffix, suffix;
     long long without_drafts = 0;
     bool present = false;

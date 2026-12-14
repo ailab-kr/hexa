@@ -16,7 +16,11 @@ std::string sampling_keys(double temperature, unsigned long long seed) {
     return k;
 }
 
-using LogBlock = std::vector<std::array<double, 6>>;   // T, accepted, from-suffix, pre ms, verify ms, post ms
+struct LogBlock {
+    std::vector<std::array<double, 6>> windows;   // T, accepted, from-suffix, pre ms, verify ms, post ms
+    CpuExpertWork cpu;
+    bool closed = false;
+};
 
 std::vector<LogBlock> read_draft_log(const std::string& path) {
     std::vector<LogBlock> blocks;
@@ -26,17 +30,32 @@ std::vector<LogBlock> read_draft_log(const std::string& path) {
         if (line.rfind("R ", 0) == 0) {
             blocks.emplace_back();
         } else if (line.rfind("W ", 0) == 0 && !blocks.empty()) {
+            if (blocks.back().closed) blocks.back().cpu = {};
             int t = 0, a = 0, s = 0;
             double x = 0, y = 0, z = 0;
             if (std::sscanf(line.c_str(), "W %d %d %d %lf %lf %lf", &t, &a, &s, &x, &y, &z) == 6)
-                blocks.back().push_back({(double) t, (double) a, (double) s, x, y, z});
+                blocks.back().windows.push_back({(double) t, (double) a, (double) s, x, y, z});
+        } else if (line.rfind("C ", 0) == 0 && !blocks.empty()) {
+            auto& block = blocks.back();
+            std::istringstream in(line.substr(2));
+            long long windows = 0;
+            CpuExpertWork c;
+            std::string extra;
+            if (!block.closed && (in >> windows >> c.jobs >> c.entries >> c.blob_bytes) && !(in >> extra) &&
+                windows == (long long) block.windows.size() && c.jobs > 0 && c.entries >= c.jobs && c.blob_bytes > 0)
+                block.cpu = c;
+            else
+                block.cpu = {};
+            block.closed = true;
         }
     }
     return blocks;
 }
 
-WinStats window_stats(const LogBlock& b) {
+WinStats window_stats(const LogBlock& block) {
+    const auto& b = block.windows;
     WinStats s;
+    s.cpu = block.cpu;
     if (b.empty()) return s;
     s.present = true;
     s.windows = (long long) b.size();

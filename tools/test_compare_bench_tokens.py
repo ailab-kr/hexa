@@ -61,6 +61,25 @@ class BenchTokens(unittest.TestCase):
         self.assertEqual(first["work_changes"], {"hits": [3, 2]})
         self.assertEqual(second["work_changes"]["suffix.accepted"], [0, 1])
 
+    def test_cpu_check_requires_complete_work_and_compares_grouping(self):
+        empty = dict(windows=0, drafted=0, accepted=0)
+        for row in self.a["results"]:
+            row.update(hits=0, lookups=3, windows=2, drafted=0, accepted=0,
+                       draft_windows=dict(windows_without_drafts=2, suffix=empty, non_suffix=empty),
+                       cpu_experts=dict(jobs=2, routed_entries=3, logical_blob_bytes=100))
+        b = copy.deepcopy(self.a)
+        self.assertTrue(compare(self.a, b, check_cpu=True)["passed"])
+        row = b["results"][1]
+        row["cpu_experts"].update(jobs=3, logical_blob_bytes=150)
+        self.assertTrue(compare(self.a, b, check_work=True)["passed"])
+        diff, = compare(self.a, b, check_cpu=True)["differences"]
+        self.assertEqual(diff["work_changes"], {"cpu_experts.jobs": [2, 3], "cpu_experts.logical_blob_bytes": [100, 150]})
+        for cpu in (None, {}, dict(jobs=4, routed_entries=3, logical_blob_bytes=100),
+                    dict(jobs=True, routed_entries=3, logical_blob_bytes=100)):
+            row["cpu_experts"] = cpu
+            with self.subTest(cpu=cpu), self.assertRaises(ValueError):
+                compare(b, b, check_cpu=True)
+
     def test_work_requires_valid_counts_even_when_equal(self):
         row = self.a["results"][0]
         self.a["results"] = [row]

@@ -408,6 +408,14 @@ int bench_report(const Options& o, const std::vector<std::string>& args, std::ma
                             j.key("accepted"); j.integer(c.accepted);
                             j.end_obj();
                         };
+                        if (w.cpu.jobs > 0) {
+                            j.key("cpu_experts");
+                            j.begin_obj();
+                            j.key("jobs"); j.integer(w.cpu.jobs);
+                            j.key("routed_entries"); j.integer(w.cpu.entries);
+                            j.key("logical_blob_bytes"); j.integer(w.cpu.blob_bytes);
+                            j.end_obj();
+                        }
                         j.key("draft_windows");
                         j.begin_obj();
                         j.key("windows_without_drafts"); j.integer(w.without_drafts);

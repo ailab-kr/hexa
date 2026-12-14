@@ -60,6 +60,15 @@ class BenchDrafts(unittest.TestCase):
             "suffix": {"windows": 1, "drafted": 2, "accepted": 1},
         })
 
+    def test_cpu_work_requires_a_single_complete_summary(self):
+        summary = "C 3 2 4 6000000000\n"
+        self.assertEqual(self.report(WINDOWS + summary)["cpu_experts"],
+                         dict(jobs=2, routed_entries=4, logical_blob_bytes=6000000000))
+        for suffix in ("", "C 2 2 4 100", "C 3 2 1 100", "C 3 2 4", "C 3 2 4 -1", "C 3 2 4 100 extra",
+                       summary * 2, summary + "W 1 0 0 0 1 0"):
+            with self.subTest(suffix=suffix):
+                self.assertNotIn("cpu_experts", self.report(WINDOWS + suffix))
+
     def test_missing_or_inconsistent_counts(self):
         for windows in ("", WINDOWS.replace("4 2 0", "4 1 0"), WINDOWS.replace("3 1 1", "3 3 1")):
             with self.subTest(windows=windows):
