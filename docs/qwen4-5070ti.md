@@ -363,6 +363,58 @@ and tokens per window fell from 2.49 to 2.43. Overall throughput was
 269.15 versus 269.20 tokens/s. Keep the default threshold and check
 `draft_windows.windows_without_drafts` alongside acceptance.
 
+#### CPU expert rows on AVX-VNNI
+
+The AVX-VNNI and AVX-VNNI-INT8 NVFP4 kernels process one weight row at
+a time for multiple tokens. They still decode each block once for all
+tokens. This reduces register pressure without changing the reduction order.
+
+On the host above, single-thread measurements with two tokens gave these
+median microseconds per call over five A/B/B/A rounds of 120 calls per
+sample. Bandwidth counts only packed weight bytes (36 per 64 values),
+so it includes cache reuse. Gate/up reads two 512 by 2,048 matrices and
+down reads one 2,048 by 512 matrix. All widths from one to eight matched
+the previous output bit for bit. In `nvfp4_cpu_rows_test`, maximum absolute
+and relative errors against double precision were 2.59e-6 and 1.26e-4
+for gate/up and 3.32e-7 and 4.75e-4 for down.
+
+| CPU path | Projection | Before us | After us | Before GB/s | After GB/s |
+| --- | --- | ---: | ---: | ---: | ---: |
+| AVX-VNNI | gate/up | 95.13 | 76.25 | 12.40 | 15.47 |
+| AVX-VNNI | down | 49.04 | 37.20 | 12.03 | 15.86 |
+| AVX-VNNI-INT8 | gate/up | 69.53 | 59.33 | 16.97 | 19.88 |
+| AVX-VNNI-INT8 | down | 36.54 | 28.82 | 16.14 | 20.47 |
+
+Repeat the general generation command above at 300 W with 16 workers
+throughout, switching only `--engine`. A used d9eb26ed. B changed only
+`src/kernels/cpu/nvfp4_avx2_rows.inc` (Git blob
+`e93b53ca1d67177962aea2ca4615ef2adc76f8df`). The benchmark used eb6b348b.
+The three rows per run follow the conversation, structured and prose order.
+
+```text
+run fixture tokens decode_ms windows ms/window passes/s tokens/s ID_SHA256_prefix
+A1 conv 888 5323.4 356 14.9534 66.8746 166.811 01f53762c1ea
+A1 struct 7230 17615.1 972 18.1225 55.1799 410.443 cb863e78f0fd
+A1 prose 1200 9783.4 628 15.5787 64.1904 122.657 d98bf290d7d4
+B1 conv 888 5297.4 356 14.8803 67.2028 167.629 01f53762c1ea
+B1 struct 7230 17562.7 972 18.0686 55.3446 411.668 cb863e78f0fd
+B1 prose 1200 9753.5 628 15.5311 64.3871 123.033 d98bf290d7d4
+B2 conv 888 5326.4 356 14.9618 66.8369 166.717 01f53762c1ea
+B2 struct 7230 17535.9 972 18.041 55.4291 412.297 cb863e78f0fd
+B2 prose 1200 9711.3 628 15.4639 64.6669 123.567 d98bf290d7d4
+A2 conv 888 5275.9 356 14.8199 67.4766 168.313 01f53762c1ea
+A2 struct 7230 17567 972 18.073 55.331 411.567 cb863e78f0fd
+A2 prose 1200 9706.1 628 15.4556 64.7016 123.634 d98bf290d7d4
+```
+
+Token hashes use little-endian signed 32-bit IDs. All 9,318 IDs, finish
+reasons and expert hit counts matched across the four runs. Pooled decode
+was 285.52 versus 285.88 tokens/s. Both candidate runs fall inside the
+baseline range (284.76 to 286.28). The kernel savings are measurable in
+isolation. This run does not establish an end-to-end speedup. A separate
+300-request greedy replay matched all 10,016 IDs and passed all 168 labeled
+questions on both builds.
+
 ### Profiling one slot
 
 With `max-running` set to 1 and `profile` enabled, the solo verifier logs

@@ -306,6 +306,7 @@ int main() {
         bad += check(2304, 40, false, false, m);
         // Qwen4-35B-A3B's gate/up is 512 rows of 2048 values; its down rows take 512 values.
         bad += check(2048, 512, true, false, m);
+        bad += check(512, 2048, false, false, m);
         bad += check(512, 130, false, false, m);
         bad += check_extremes(m);
     }

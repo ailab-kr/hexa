@@ -31,8 +31,9 @@ constexpr ScaleLut kLut{};
 
 constexpr int kMaxN = 16384;
 constexpr int kMaxT = 8;
-// Signed byte dots need no separate sign and magnitude vectors: share a third token's activations across gate/up.
-constexpr int kFusedGuTokens = BASALT_NVFP4_VNNI_INT8 ? 3 : 2;
+// For VNNI, keep the two-row path for one token. With multiple tokens the extra accumulators
+// increase register pressure. A single row still reuses the decoded weights across all tokens.
+constexpr int kFusedRowTokens = (BASALT_NVFP4_VNNI || BASALT_NVFP4_VNNI_INT8) ? 1 : 2;
 
 // Pre-unpacked Q8_0 activation pair for one NVFP4 block (64 weights = 2 Q8_0 blocks): sub-blocks (0, 2) in ya,
 // sub-blocks (1, 3) in yb, and Q8_0 scales (d0 on lanes 0..3, d1 on lanes 4..7) in d.
@@ -154,7 +155,7 @@ void gu_rows(const uint8_t* blob, size_t gu_row, size_t up_off, int n, float sg,
     for (int r = r0; r < r1; ++r) {
         const block_nvfp4* w[2] = {(const block_nvfp4*) (blob + (size_t) r * gu_row),
                                    (const block_nvfp4*) (blob + up_off + (size_t) r * gu_row)};
-        if constexpr (NT <= kFusedGuTokens) {
+        if constexpr (NT <= kFusedRowTokens) {
             rows_dot<2, NT>(w, nb, tb, res);
         } else {
             rows_dot<1, NT>(&w[0], nb, tb, &res[0]);
@@ -176,7 +177,7 @@ void down_rows(const uint8_t* w0, size_t row_bytes, int n, float sd, const void*
     prep_tokens<NT>(y, nb, tb);
     float res[2][kMaxT];
     int r = r0;
-    if constexpr (NT <= 2) {
+    if constexpr (NT <= kFusedRowTokens) {
         for (; r + 2 <= r1; r += 2) {
             const block_nvfp4* w[2] = {(const block_nvfp4*) (w0 + (size_t) r * row_bytes),
                                        (const block_nvfp4*) (w0 + (size_t) (r + 1) * row_bytes)};
