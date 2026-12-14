@@ -43,6 +43,14 @@ void Engine::make_view(basalt::core::SessionState& v, int b, size_t stage) {
     v.ple.prev = v.ple_prev;
 }
 
+// Folded prompts can start in a decode window without ever calling slot_read.
+// The single reproducible slot owns both the draft vocabulary and length rule.
+void Engine::reset_draft_context() {
+    if (!df_on || o.batch != 1 || !o.reproducible) return;
+    dflash2.clear_context();
+    solo_cum_ = basalt::core::DraftCumAdapt(draft_table());
+}
+
 // a request that starts at position 0 finds the slot's state as a new sequence's: zeroed, on every stage
 bool Engine::zero_slot(int b, std::string& e) {
     // the windows' deferred commit lands before the slot is zeroed: a bound slot's, or the main session's without slot sessions
@@ -65,6 +73,7 @@ bool Engine::zero_slot(int b, std::string& e) {
         solo_bound_->ple_prev[1] = -1;
         solo_bound_->ple_token = -1;
     }
+    reset_draft_context();
     if (df_on) dflash2.forget_before(b, 0);
     return true;
 }
@@ -643,12 +652,8 @@ int64_t Engine::slot_read(int b, const basalt::model::PrefillRequest& r, std::st
             mtp.begin_request(ids, last + 1);
         }
     }
-    // A single reproducible slot owns the whole draft list. Reset once per admission,
-    // before noting the full prompt, so other requests cannot train its draft windows.
-    if (df_on && claimed && o.batch == 1 && o.reproducible) {
-        dflash2.clear_context();
-        solo_cum_ = basalt::core::DraftCumAdapt(draft_table());
-    }
+    // A resumed prefix skips zero_slot. Rebuild from the complete prompt here.
+    if (claimed && r.pos > 0) reset_draft_context();
     if (df_on && claimed) dflash2.note_prompt(ids32, last + 1);   // its words the draft list lacks
     if (dm_on && claimed) dmtp.note_prompt(ids32, last + 1);
     if (!df_rings(b, e)) return 1;
