@@ -122,7 +122,13 @@ constexpr long long kPrefillBase = 16384;   // the base body's depth in tokens
 constexpr long long kCommunityPrefillShort = 16384, kCommunityPrefillLong = 65536;   // the community preset's depths
 constexpr long long kPrefillBaseDecode = 32;
 
+struct DraftCounts {
+    long long windows = 0, offered = 0, accepted = 0;
+};
+
 struct WinStats {
+    DraftCounts non_suffix, suffix;
+    long long without_drafts = 0;
     bool present = false;
     long long windows = 0;
     double mean_t = 0, tokens_per_window = 0;

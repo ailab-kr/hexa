@@ -396,6 +396,25 @@ int bench_report(const Options& o, const std::vector<std::string>& args, std::ma
                 j.key("lookups"); j.integer(r.d.lookups);
                 if (r.win.present) {
                     j.key("windows"); j.integer(r.win.windows);
+                    // Only split counts when the logged windows cover the reported proposals.
+                    const auto& w = r.win;
+                    if (w.non_suffix.offered + w.suffix.offered == r.d.offered &&
+                        w.non_suffix.accepted + w.suffix.accepted == r.d.accepted) {
+                        const auto source = [&](const char* name, const DraftCounts& c) {
+                            j.key(name);
+                            j.begin_obj();
+                            j.key("windows"); j.integer(c.windows);
+                            j.key("drafted"); j.integer(c.offered);
+                            j.key("accepted"); j.integer(c.accepted);
+                            j.end_obj();
+                        };
+                        j.key("draft_windows");
+                        j.begin_obj();
+                        j.key("windows_without_drafts"); j.integer(w.without_drafts);
+                        source("non_suffix", w.non_suffix);
+                        source("suffix", w.suffix);
+                        j.end_obj();
+                    }
                     j.key("mean_t"); j.num(r.win.mean_t);
                     j.key("tokens_per_window"); j.num(r.win.tokens_per_window);
                     j.key("ms_per_window"); j.num(r.d.decode_ms / (double) r.win.windows);

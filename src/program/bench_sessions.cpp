@@ -43,6 +43,17 @@ WinStats window_stats(const LogBlock& b) {
     std::array<std::vector<double>, 17> by;
     double sum_t = 0, toks = 0;
     for (const auto& w : b) {
+        const auto offered = (long long) w[0] - 1;
+        const auto accepted = (long long) w[1];
+        if (offered < 0 || accepted < 0 || accepted > offered || (w[2] != 0 && w[2] != 1)) return {};
+        if (offered == 0) {
+            ++s.without_drafts;
+        } else {
+            DraftCounts& source = w[2] == 0 ? s.non_suffix : s.suffix;
+            ++source.windows;
+            source.offered += offered;
+            source.accepted += accepted;
+        }
         sum_t += w[0];
         toks += w[1] + 1;
         const int t = std::clamp((int) w[0], 0, 16);
