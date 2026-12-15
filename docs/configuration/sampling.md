@@ -36,6 +36,26 @@ budget at the level it names (up to 2048 low, up to 8192 medium, else high; Deep
 `reasoning-effort` (unset: the template's default). For the token
 cap, `reasoning_budget_tokens` wins over `thinking_budget_tokens`, then `reasoning_budget`, then `thinking.budget_tokens`.
 
+## Short Korean chat
+
+`--short-ko-budget-tokens N` sets an optional thinking cap on short
+Korean turns at low effort. It defaults to zero (disabled). Use the
+same key without the leading dashes in a model entry. An explicit
+request budget, including zero, takes precedence. A smaller positive
+server budget still applies.
+
+The last user message must be a single text part of at most 128 characters.
+It must start with Hangul and contain only Hangul syllables, spaces and
+commas, with an optional final period, question mark or exclamation mark.
+The server skips assistant and tool histories, media, required tool calls,
+explicit response formats and requests with a previous response ID.
+A client may include earlier user context. The rule only looks at the
+last user text to judge its length.
+
+This is a heuristic for interactive chat. Even a short question can require
+extended reasoning. Keep the cap off for difficult tasks. The budget closes
+thinking and can add wrap-up tokens. The total output limit is unchanged.
+
 ## Prompt progress
 
 A streamed Chat Completions request with `return_progress: true` (llama.cpp's field) gets `prompt_progress` on the chunks sent

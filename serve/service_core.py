@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import collections
+import re
 import threading
 import time
 
@@ -147,6 +148,39 @@ def _refuse_images(why: str):
     """A request refused for its images: the client gets the 400, the log says why."""
     print(f"[server] error: {why}", flush=True)
     raise ValueError(why)
+
+
+def short_korean_chat(req: dict, default_effort: str | None) -> bool:
+    """A conservative text-only fast path for a fresh Chat Completions or Responses turn."""
+    reasoning = req.get("reasoning") or {}
+    if not isinstance(reasoning, dict) or req.get("thinking") is not None:
+        return False
+    if (req.get("reasoning_effort") or reasoning.get("effort") or default_effort) != "low":
+        return False
+    if (req.get("previous_response_id") or req.get("conversation") or req.get("chat_template_kwargs")
+            or req.get("response_format") or req.get("tool_choice") not in (None, "auto", "none")
+            or req.get("text") or req.get("output_config")):
+        return False
+    items = req.get("input", req.get("messages"))
+    if isinstance(items, list) and items:
+        # Clients can include earlier context messages. Exclude media and tool history.
+        for item in items:
+            if (not isinstance(item, dict) or item.get("role") not in ("system", "developer", "user")
+                    or item.get("type", "message") != "message"):
+                return False
+            parts = item.get("content")
+            if isinstance(parts, list) and any(
+                not isinstance(part, dict) or part.get("type") not in ("input_text", "text") for part in parts
+            ):
+                return False
+        if items[-1].get("role") != "user":
+            return False
+        items = items[-1].get("content")
+        if isinstance(items, list) and len(items) == 1:
+            items = items[0].get("text")
+    if not isinstance(items, str) or len(items) > 128:
+        return False
+    return re.fullmatch(r"[가-힣][가-힣 ,]*[.?!]?", items.strip()) is not None
 
 
 class ServiceCore:
@@ -338,6 +372,7 @@ class ServiceCore:
         self.min_free_vram_mib = 0
         self.before_load = None
         self.vram_reserve = None                         # last POST /v1/vram reserve (None: the start's)
+        self.short_ko_budget_tokens = 0
         self.reasoning_budget_tokens = 0                 # default thinking budget (0: none)
         self.answer_room: str | int = "auto"             # answer reserve when thinking: "auto" or a fixed token count (0: none)
         self.reasoning_effort: str | None = None         # effort for a request that names none (None: the template's)
@@ -418,6 +453,9 @@ class ServiceCore:
             value = thinking.get("budget_tokens") if isinstance(thinking, dict) else None
         if value is None:
             value = self.reasoning_budget_tokens if use_default else None
+            cap = self.short_ko_budget_tokens
+            if use_default and cap and (not value or cap < value) and short_korean_chat(req, self.reasoning_effort):
+                value = cap
         if value is None:
             return None
         if isinstance(value, float) and value.is_integer():

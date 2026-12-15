@@ -87,6 +87,32 @@ class ThinkingBudget(unittest.TestCase):
         self.httpd = serve(self.svc, port=0)
         self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
 
+    def test_optional_short_korean_budget(self):
+        svc = self.svc
+        svc.reasoning_effort = "low"
+        q = "산책하기 좋은 시간은 언제인가요?"
+        self.assertIsNone(svc.reasoning_budget({"input": q}))
+        svc.short_ko_budget_tokens = 96
+        for body in ({"input": q}, {"messages": [{"role": "user", "content": q}]},
+                     {"input": [{"role": "developer", "content": "Be helpful."},
+                                {"role": "user", "content": [{"type": "input_text", "text": q}]}]}):
+            self.assertEqual(svc.reasoning_budget(body), 96)
+            self.assertIsNone(svc.reasoning_budget(body, use_default=False))
+            for key in ("reasoning_budget_tokens", "thinking_budget_tokens", "reasoning_budget"):
+                self.assertEqual(svc.reasoning_budget({**body, key: 256}), 256)
+                self.assertIsNone(svc.reasoning_budget({**body, key: 0}))
+        svc.reasoning_budget_tokens = 48
+        self.assertEqual(svc.reasoning_budget({"input": q}), 48)
+        svc.reasoning_budget_tokens = 512
+        for item in ("", "가" * 129, "한글과 English", "첫째. 둘째.", "둘에 2를 더해 줘", "中", "가\n나",
+                     [{"role": "user", "content": [{"type": "input_image"}]}, {"role": "user", "content": q}],
+                     [{"role": "assistant", "content": "답"}, {"role": "user", "content": q}]):
+            self.assertEqual(svc.reasoning_budget({"input": item}), 512)
+        for kw in ({"reasoning": {"effort": "high"}}, {"reasoning_effort": "medium"},
+                   {"tool_choice": "required"}, {"previous_response_id": "resp1"},
+                   {"response_format": {"type": "json_object"}}, {"thinking": {"type": "enabled"}}):
+            self.assertEqual(svc.reasoning_budget({"input": q, **kw}), 512)
+
     def tearDown(self):
         self.httpd.shutdown()
         self.httpd.server_close()
@@ -105,6 +131,16 @@ class ThinkingBudget(unittest.TestCase):
     def openai(self, **extra):
         return self.post("/v1/chat/completions", {"model": "basalt", "messages": [{"role": "user", "content": "2+2?"}],
                                                   "max_tokens": 600, **extra})
+
+    def test_short_korean_budget_does_not_carry_into_next_turn(self):
+        self.svc.short_ko_budget_tokens = 24
+        self.svc.reasoning_effort = "low"
+        for text, capped in [("오늘 어때요?", True), ("긴 문서입니다. 요약해 주세요.", False)]:
+            code, b = self.openai(messages=[{"role": "user", "content": text}])
+            self.assertEqual(code, 200, b)
+            msg = b["choices"][0]["message"]
+            self.assertEqual(msg["content"], ThinkingEngine.ANSWER)
+            self.assertEqual(msg["reasoning_content"] != ThinkingEngine.THOUGHT, capped)
 
     def test_off_by_default(self):
         code, b = self.openai()

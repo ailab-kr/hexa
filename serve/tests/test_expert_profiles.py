@@ -168,6 +168,16 @@ class Profiles(unittest.TestCase):
         self.assertEqual(words[words.index("--max-context") + 1], "393216")
         self.assertIn("--reproducible", words)
 
+    def test_5070ti_short_chat_override(self):
+        path = ROOT / "docs/configuration/qwen4-35b-5070ti-384k-prose.json"
+        cfg = ["--config", str(path)]
+        (base, _, words, _), = model_settings(build_parser(), cfg)
+        (short, _, changed, _), = model_settings(build_parser(), cfg + ["--short-ko-budget-tokens", "96"])
+        self.assertEqual(base.short_ko_budget_tokens, 0)
+        self.assertEqual(short.short_ko_budget_tokens, 96)
+        self.assertEqual(short.reasoning_effort, "low")
+        self.assertEqual(words, changed)
+
     def test_general_serial(self):
         path = ROOT / "docs/configuration/qwen4-35b-5070ti-general.json"
         (args, _, words, _), = model_settings(build_parser(), ["--config", str(path)])

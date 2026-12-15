@@ -639,6 +639,9 @@ reasoning-effort.doc = {type = "`none`, `low`, `medium`, `high`, `xhigh` or `max
 reasoning-budget-tokens.flag = {value = "N", type = "budget", scope = "entry"}
 reasoning-budget-tokens.help = "default thinking budget for requests that leave reasoning_budget_tokens out (0 = none): at the budget the thinking is closed and the answer starts, so set it below the request's max_tokens"
 reasoning-budget-tokens.doc = {type = "integer", default = "`0`", text = "Thinking budget for requests that name none. A request's own value wins."}
+short-ko-budget-tokens.flag = {value = "N", type = "budget", default = 0, scope = "entry"}
+short-ko-budget-tokens.help = "optional reasoning cap for single-sentence Korean chat at low effort (0 = off). Explicit request budgets take precedence"
+short-ko-budget-tokens.doc = {type = "integer", default = "`0`", text = "Optional reasoning cap for short, single-sentence Hangul chat with low effort. Explicit request budgets take precedence. See [scope and limits](sampling.md#short-korean-chat)."}
 thinking-loop-tokens.flag = {value = "N", type = "budget", default = 256, scope = "entry"}
 thinking-loop-tokens.help = "end the thinking and let the model answer when it repeats one token this many times in a row inside the thinking (0 = never)"
 thinking-loop-tokens.doc = {type = "integer", default = "`256`", text = "End thinking when one token repeats this many times in a row; `0` turns it off."}

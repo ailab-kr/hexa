@@ -101,6 +101,7 @@
     "min-free-vram-mib": {"type": ["string", "number"], "description": "Load an unloaded model only when this much VRAM is free; else 503."},
     "reasoning-effort": {"type": ["string", "number"], "description": "Reasoning effort for requests that name no effort, thinking switch or budget. See [sampling](sampling.md)."},
     "reasoning-budget-tokens": {"type": ["string", "number"], "description": "Thinking budget for requests that name none. A request's own value wins."},
+    "short-ko-budget-tokens": {"type": ["string", "number"], "description": "Optional reasoning cap for short, single-sentence Hangul chat with low effort. Explicit request budgets take precedence. See [scope and limits](sampling.md#short-korean-chat)."},
     "thinking-loop-tokens": {"type": ["string", "number"], "description": "End thinking when one token repeats this many times in a row; `0` turns it off."},
     "answer-loop-tokens": {"type": ["string", "number"], "description": "Limit consecutive copies of a single answer token containing a letter. Returns an incomplete reply. Disabled by default."},
     "thinking-max-codeblocks": {"type": ["string", "number"], "description": "End thinking once it completes this many fenced code blocks (` ``` `); `0` turns it off (e.g. `6` to `8`)."},
