@@ -54,6 +54,15 @@ class VisibleLatencyTests(unittest.TestCase):
         self.assertEqual(serial_metrics([a, bad]), {})
         self.assertNotIn("draft_acceptance", serial_metrics([dict(timings=dict(draft_n=0, draft_n_accepted=0))]))
 
+    def test_window_efficiency_requires_matching_integer_counters_per_request(self):
+        a = dict(timings=dict(predicted_n=8, decode_window_tokens=8, decode_windows=4))
+        b = dict(timings=dict(predicted_n=1, decode_window_tokens=1, decode_windows=1))
+        self.assertEqual(serial_metrics([a, b]), dict(tokens_per_window=9 / 5))
+        for change in (dict(decode_windows=True), dict(decode_window_tokens=True),
+                       dict(decode_windows=2), dict(decode_windows=0), dict(decode_window_tokens=2)):
+            self.assertNotIn("tokens_per_window", serial_metrics([a, dict(timings={**b["timings"], **change})]))
+        self.assertNotIn("tokens_per_window", serial_metrics([a, dict(timings=dict(predicted_n=3))]))
+
     def test_rejects_missing_text_or_failed_stream(self):
         delta = event("output_text.delta", delta="ok")
         for lines in ([delta], [event("completed", response={"status": "completed"})],
@@ -110,7 +119,7 @@ class VisibleLatencyTests(unittest.TestCase):
             log = Path(tmp) / "draft.log"
             report = Path(tmp) / "result.json"
             log.write_text("unrelated old data\n")
-            timings = dict(predicted_n=3, draft_n=1, draft_n_accepted=0)
+            timings = dict(predicted_n=3, draft_n=1, draft_n_accepted=0, decode_windows=3, decode_window_tokens=3)
             completed = dict(status="completed", timings=timings, usage={"output_tokens_details": {"reasoning_tokens": 1}})
             lines = [event("output_text.delta", delta="ok"), event("completed", response=completed)]
 
@@ -126,11 +135,17 @@ class VisibleLatencyTests(unittest.TestCase):
                 data = json.loads(report.read_text())
                 self.assertEqual(data["draft_phases"]["answer"]["offered"], 1)
                 self.assertEqual(data["draft_phases"]["all"]["emitted"], 3)
+                self.assertEqual(data["serial"]["tokens_per_window"], 1)
                 report.unlink()
+                timings["decode_window_tokens"] = 2
+                lines[-1] = event("completed", response=completed)
+                with self.assertRaises(SystemExit):
+                    main()
+                self.assertFalse(report.exists())
                 request.side_effect = lambda *args, **kwargs: nullcontext(lines)
                 with self.assertRaises(SystemExit):
                     main()
                 self.assertFalse(report.exists())
             with patch("sys.argv", argv[:-1] + [str(log)]), self.assertRaises(SystemExit):
                 main()
-            self.assertEqual(request.call_count, 2)
+            self.assertEqual(request.call_count, 3)

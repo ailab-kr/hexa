@@ -64,9 +64,9 @@ def draft_phases(rows, lines):
         if (not block or any(type(v) is not int or v < 0 for v in (r, n, offered, accepted))
                 or r >= n or accepted > offered):
             raise ValueError("incomplete or invalid usage for draft log")
-        if "decode_windows" in t and len(block) != t["decode_windows"]:
+        if "decode_windows" in t and (type(t["decode_windows"]) is not int or len(block) != t["decode_windows"]):
             raise ValueError("window count mismatch")
-        if "decode_window_tokens" in t and t["decode_window_tokens"] != n:
+        if "decode_window_tokens" in t and (type(t["decode_window_tokens"]) is not int or t["decode_window_tokens"] != n):
             raise ValueError("decode window token count mismatch")
         pos = drafts = hits = 0
         for j, (width, a, other, ms) in enumerate(block):

@@ -337,6 +337,9 @@ The report records the tokenizer SHA-256. The `serial` rates use totals across t
   uses the reasoning count reported by the server.
 - `draft_acceptance` divides accepted proposals by all proposals. Shorter proposals can
   raise this ratio while slowing delivery. Check both rates and exact answers together.
+- `tokens_per_window` divides total output tokens by total decode windows, including
+  reasoning. Each response must report matching output and window token counts.
+  With `--draft-log`, a mismatch fails the run.
 
 Pass `--draft-log PATH` to read the serial Qwen4 server's matching local log during the
 run. In `draft_phases.answer.prefix`, eligible windows exclude the initial, boundary

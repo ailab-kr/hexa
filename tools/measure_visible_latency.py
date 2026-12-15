@@ -41,7 +41,7 @@ def read_stream(lines, start, phases=None, tokenizer=None):
             if phases is not None:
                 timings = event["response"].get("timings") or {}
                 keys = ("prompt_ms", "predicted_ms", "cache_n", "prompt_n", "predicted_n",
-                        "decode_windows", "draft_n", "draft_n_accepted")
+                        "decode_windows", "decode_window_tokens", "draft_n", "draft_n_accepted")
                 phases["timings"] = {k: timings[k] for k in keys if k in timings}
                 usage = event["response"].get("usage") or {}
                 details = usage.get("output_tokens_details") or {}
@@ -73,6 +73,9 @@ def serial_metrics(rows):
         result["visible_tps"] = 1000 * sum(r["visible_tokens"] for r in rows) / sum(r["done_ms"] for r in rows)
     if counts(timings, "predicted_n", 1):
         generated = sum(t["predicted_n"] for t in timings)
+        if (counts(timings, "decode_windows", 1) and counts(timings, "decode_window_tokens", 1)
+                and all(t["decode_windows"] <= t["decode_window_tokens"] == t["predicted_n"] for t in timings)):
+            result["tokens_per_window"] = generated / sum(t["decode_windows"] for t in timings)
         if times(timings, "predicted_ms"):
             result["generated_tps"] = 1000 * generated / sum(t["predicted_ms"] for t in timings)
         if counts(rows, "reasoning_tokens") and all(
