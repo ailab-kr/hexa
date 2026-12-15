@@ -13,8 +13,9 @@
 // values are the exact head's; every other entry holds its upper edge, below the threshold and so below all K of them.
 //
 // At 248320 rows with K=1 the greedy screen first scores 1024 rows exactly. Their maximum is a lower bound on the
-// winning logit. The other rows alternate groups of two 128-value tiles with four and six known high bits. The
-// unknown suffix is then bounded by 15 or 3 respectively. Every candidate reaching the threshold is scored exactly.
+// winning logit. At widths 1..5 every tile uses the six-bit interval above. At widths 6..8 the remaining rows
+// alternate groups of two 128-value tiles with four and six known high bits. The corresponding unknown suffix
+// is bounded by 15 or 3. Every candidate reaching the threshold is scored exactly.
 #pragma once
 
 #include <cstddef>

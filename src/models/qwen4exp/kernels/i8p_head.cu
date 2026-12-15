@@ -368,10 +368,10 @@ const float* row_scales(const void* planes, int n_out) {
     return basalt::prefill::i8::plane_scales(const_cast<void*>(planes), n_out, i8p::kIn);
 }
 
-// For greedy verification the maximum of an exact prefix is already a lower
-// bound on the winner. This lets half of the 128-value tiles skip two more
-// bits. Tile selection depends on K only, identically for every vocabulary row.
-__device__ __forceinline__ bool nibble_only(int tile) { return (tile & 3) < 2; }
+// Narrow windows often revisit many rows in the exact pass. Tighten their
+// bounds with six bits everywhere. Wide speculative windows usually have
+// confident winners, so saving first-pass bandwidth pays off there.
+__device__ __forceinline__ bool nibble_only(int tile, int cols) { return cols >= 6 && (tile & 3) < 2; }
 
 __global__ void greedy_bounds(Act x, int2* edge, float* threshold, const float* y, const int* keep) {
     if (*keep != 1) return;
@@ -379,7 +379,7 @@ __global__ void greedy_bounds(Act x, int2* edge, float* threshold, const float* 
     int sum = 0, weighted = 0, magnitude = 0;
     for (int j = threadIdx.x; j < i8p::kIn / 4; j += WARP) {
         const int v = reinterpret_cast<const int*>(x.codes + col * i8p::kIn)[j];
-        const int mask = (nibble_only(j / (i8p::kTile / 4)) ? 15 : 3) * 0x01010101;
+        const int mask = (nibble_only(j / (i8p::kTile / 4), gridDim.x) ? 15 : 3) * 0x01010101;
         sum = __dp4a(v, 0x01010101, sum);
         weighted = __dp4a(v, mask, weighted);
         magnitude = __dp4a((int) __vabs4((unsigned) v), mask, magnitude);
@@ -417,7 +417,7 @@ __global__ void greedy_screen(const uint8_t* w, const float* sw, Act x, int cols
             const uint8_t* r = w + (base + row + 8 * j) * i8p::kRowBytes;
             i8p::Block block;
             block.nib = __ldcs(reinterpret_cast<const uint4*>(r + i8p::nib_at(b)));
-            block.top = nibble_only(tile) ? make_uint2(0, 0) : __ldcs(reinterpret_cast<const uint2*>(r + i8p::top_at(b)));
+            block.top = nibble_only(tile, cols) ? make_uint2(0, 0) : __ldcs(reinterpret_cast<const uint2*>(r + i8p::top_at(b)));
             i8p::hi6(block, l[j]);
         }
         const auto* q = reinterpret_cast<const uint32_t*>(x.codes + min(row, cols - 1) * i8p::kIn + b * 32);

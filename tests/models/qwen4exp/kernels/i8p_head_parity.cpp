@@ -104,6 +104,67 @@ void fail(const char* what, int T, int k, long a = 0, long b = 0) {
     std::printf("FAIL %s: T %d k %d (%ld %ld)\n", what, T, k, a, b);
 }
 
+// Check every position at every greedy width against a CPU dot product.
+// Reuse random row patterns to keep the reference small and force ties
+// throughout the deployed vocabulary. Each input has scale 1, and all
+// weight scales are powers of two, so the expected winners are exact.
+void check_greedy_positions(float* x, const void* key, int* kd, void* scratch, cudaStream_t s) {
+    constexpr int n = 248320, patterns = 257;
+    std::mt19937 rng(97);
+    std::vector<int8_t> weights(patterns * K);
+    std::vector<float> inputs(TM * K);
+    for (auto& v : weights) v = (int8_t) ((int) (rng() % 128) - 64);
+    for (auto& v : inputs) v = (float) ((int) (rng() % 255) - 127);
+    for (int t = 0; t < TM; ++t) inputs[t * K + t * 128] = 127.f;
+    std::vector<float> ref(TM * patterns);
+    for (int t = 0; t < TM; ++t)
+        for (int r = 0; r < patterns; ++r) {
+            double dot = 0;
+            for (int j = 0; j < K; ++j) dot += (double) weights[r * K + j] * inputs[t * K + j];
+            ref[t * patterns + r] = (float) dot;
+        }
+    void* plane = nullptr;
+    float* y = nullptr;
+    CK(cudaMalloc(&plane, w8a8_plane_bytes(n, K)));
+    CK(cudaMalloc(&y, (size_t) n * TM * sizeof(float)));
+    std::vector<float> scales(n);
+    for (int r = 0; r < n; ++r) scales[r] = 1.f / (1 << ((r / patterns) % 4));
+    CK(cudaMemcpyAsync(plane, weights.data(), weights.size(), cudaMemcpyHostToDevice, s));
+    auto* codes = static_cast<int8_t*>(plane);
+    for (int r = patterns; r < n; r *= 2)
+        CK(cudaMemcpyAsync(codes + r * K, codes, (size_t) std::min(r, n - r) * K, cudaMemcpyDeviceToDevice, s));
+    CK(cudaMemcpyAsync(i8::plane_scales(plane, n, K), scales.data(), n * sizeof(float), cudaMemcpyHostToDevice, s));
+    i8p_pack(plane, K, n, s);
+    const int keep = 1;
+    CK(cudaMemcpyAsync(kd, &keep, sizeof(int), cudaMemcpyHostToDevice, s));
+    for (int shift = 0; shift < TM; ++shift) {
+        CK(cudaMemcpyAsync(x, inputs.data(), inputs.size() * sizeof(float), cudaMemcpyHostToDevice, s));
+        for (int T = 1; T <= TM; ++T) {
+            w8a8_quantize(x, key, K, T, s);
+            CK(cudaMemsetAsync(y, 0xff, (size_t) T * n * sizeof(float), s));
+            i8p_vhead(plane, K, n, key, T, y, kd, scratch, s);
+            CK(cudaStreamSynchronize(s));
+            const auto got = down(y, (size_t) T * n);
+            for (int t = 0; t < T; ++t) {
+                const float* row = ref.data() + ((t + shift) % TM) * patterns;
+                const float top = *std::max_element(row, row + patterns);
+                const float best = std::max(top, top / 8.f);
+                for (int r = 0; r < n; ++r) {
+                    const float exact = row[r % patterns] * scales[r];
+                    const float value = got[(size_t) t * n + r];
+                    if (!(value >= exact) || (value >= best && value != exact)) {
+                        fail("greedy position or bound vs CPU", T, keep, t, r);
+                        break;
+                    }
+                }
+            }
+        }
+        std::rotate(inputs.begin(), inputs.begin() + K, inputs.end());
+    }
+    CK(cudaFree(y));
+    CK(cudaFree(plane));
+}
+
 // Exercise the greedy path at the deployed vocabulary size. Use unit scales
 // and exactly representable inputs. A tie straddles the exact prefix, and
 // the negative columns have their only winner in the final vocabulary row.
@@ -295,7 +356,10 @@ int main(int argc, char** argv) {
         CK(cudaFree(h.plane));
         CK(cudaFree(h.planes));
     }
-    if (!bench) check_greedy_bounds(x, key, kd, scratch, s);
+    if (!bench) {
+        check_greedy_bounds(x, key, kd, scratch, s);
+        check_greedy_positions(x, key, kd, scratch, s);
+    }
     if (bench) {
         std::mt19937 rng(7);
         Head h = make_head(nb, rng);
