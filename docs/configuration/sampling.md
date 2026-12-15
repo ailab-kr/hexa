@@ -134,10 +134,24 @@ generated token.
 ## Thinking loops
 
 - **Single-token loops:** when one token repeats 256 times inside the thinking, the server closes the thinking and the model answers
-  (`thinking-loop-tokens`, `0` turns it off). Only the thinking is watched. `finish_reason` stays honest.
+  (`thinking-loop-tokens`, `0` turns it off). This setting applies only to thinking.
 - **Repeated code-block drafts:** `thinking-max-codeblocks` (default `0`, off; e.g. `6` to `8`) closes the thinking once it completes
   that many fenced code blocks (` ``` `), stopping runaway draft-rewrite loops. The counter resets whenever the parser leaves
   the thinking state.
+
+## Repeated text in chat answers
+
+`--answer-loop-tokens 64` limits a visible answer to 64 consecutive emissions of the same token containing
+a letter. The model entry key is `answer-loop-tokens`. The default is `0` (disabled). The limit leaves the
+partial answer visible and ends the turn. Chat Completions returns `finish_reason: length`. Responses
+returns `status: incomplete` with the Hexa-specific `incomplete_details.reason` value `repetition_limit`.
+A client that only accepts standard reason codes may reject the partial response.
+
+The check counts complete content tokens that pass through the parser unchanged. It skips reasoning,
+parsed tool arguments and answers constrained by an active JSON or grammar rule. A matched stop string
+takes precedence. Raw completions are unaffected. Repeated phrases spanning several tokens can escape
+this check. Leave the limit off for tasks that intentionally repeat text, including code and test data.
+Report a cutoff as an incomplete answer when benchmarking and include the time spent on it.
 
 ## The model file's defaults
 

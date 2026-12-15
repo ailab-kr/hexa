@@ -671,6 +671,8 @@ class Assembler:
             self.response["status"] = "incomplete"
             if length:
                 self.response["incomplete_details"] = {"reason": "max_output_tokens"}
+                if done.get("answer_loop_tokens"):
+                    self.response["incomplete_details"] = {"reason": "repetition_limit"}
             return out + [self.event("response.incomplete", response=self.snapshot())]
         self.response["status"] = "completed"
         self.response["completed_at"] = int(time.time())

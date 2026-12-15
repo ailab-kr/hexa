@@ -221,6 +221,8 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceCore
                 out.append(ev)
             return hold.push(out)
         has_grammar = isinstance((sampling or {}).get(GRAMMAR_KEY), dict)
+        answer_limit = self.answer_loop_tokens if not isinstance(spec, dict) or spec.get("kind") in ("tools", "text") else 0
+        answer_id, answer_run, answer_cut = None, 0, False
         one_call = self.dialect.forced_call_ends_reply and bool(force) and force.rstrip().endswith(">")     # a named choice: the reply is that one call
         opening = []                                    # without thinking the prompt ends with the forced opening:
         forced_now = bool(force and not thinking)
@@ -517,6 +519,20 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceCore
                                 if stops is not None and stops.hit is not None:
                                     finish = "stop"         # gen.close() below STOPs the engine
                                     break
+                                if answer_limit:
+                                    # Count only whole tokens actually sent as text. Skip reasoning, tool arguments,
+                                    # held stop prefixes and incomplete UTF-8. A real stop above takes priority.
+                                    if (state0 == parser.state == "content" and not parser.buf and not detok.pending()
+                                            and len(evs) == 1 and evs[0].kind == "content" and evs[0].text == piece
+                                            and any(c.isalpha() for c in piece)):
+                                        answer_run = answer_run + 1 if t == answer_id else 1
+                                        answer_id = t
+                                        if answer_run >= answer_limit:
+                                            answer_cut = True
+                                            print(f"[server] answer cut off after {answer_run} copies of one token", flush=True)
+                                            break
+                                    else:
+                                        answer_run = 0
                                 think_stagnated = ""
                                 if parser.state != "reasoning":
                                     if think_fences or think_fence_carry:
@@ -650,6 +666,9 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceCore
                             if prompt_ms0 is not None:
                                 with self.status_lock:
                                     st["prompt_ms"] = prompt_ms0
+                        if answer_cut:
+                            finish = "length"
+                            break
                         if drained and capped and not wrap and n - n_pass0 >= cap and n < max_new and not cancel.is_set():
                             if parser.state == "reasoning" and thought >= budget and not parser.buf and not detok.pending():
                                 wrap = True             # the budget's last token: close the thinking
@@ -935,6 +954,8 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceCore
                 "timings": timings, "reasoning_tokens": thinking_n, "prompt_tokens": len(ids)}
         if stops is not None and stops.hit is not None:
             done["stop_sequence"] = stops.hit
+        if answer_cut:
+            done["answer_loop_tokens"] = answer_run
         if markup_retried is not None:
             done["tool_markup_retry"] = markup_retried
         if hold.armed and declared:                        # the reply the client got ends in markup that is no call

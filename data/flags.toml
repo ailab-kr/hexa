@@ -642,6 +642,9 @@ reasoning-budget-tokens.doc = {type = "integer", default = "`0`", text = "Thinki
 thinking-loop-tokens.flag = {value = "N", type = "budget", default = 256, scope = "entry"}
 thinking-loop-tokens.help = "end the thinking and let the model answer when it repeats one token this many times in a row inside the thinking (0 = never)"
 thinking-loop-tokens.doc = {type = "integer", default = "`256`", text = "End thinking when one token repeats this many times in a row; `0` turns it off."}
+answer-loop-tokens.flag = {value = "N", type = "budget", default = 0, scope = "entry"}
+answer-loop-tokens.help = "cut off a chat answer after N consecutive copies of one text token containing a letter (0 = off)"
+answer-loop-tokens.doc = {type = "integer", default = "`0`", text = "Limit consecutive copies of a single answer token containing a letter. Returns an incomplete reply. Disabled by default."}
 thinking-max-codeblocks.flag = {value = "N", type = "budget", default = 0, scope = "entry"}
 thinking-max-codeblocks.help = "end the thinking and let the model answer once it completes N fenced code blocks inside the thinking (0 = off; e.g. 6-8 stops runaway draft-rewrite loops)"
 thinking-max-codeblocks.doc = {type = "integer", default = "`0`", text = "End thinking once it completes this many fenced code blocks (` ``` `); `0` turns it off (e.g. `6` to `8`)."}
