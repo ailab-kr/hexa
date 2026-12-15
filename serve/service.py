@@ -243,6 +243,9 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceCore
         emb = getattr(self.embeddings, "path", None)
         # identity token: only a DONE line replaces engine.last, so a request without one records no stale figures
         engine_last0 = getattr(self.engine, "last", None)
+        counter_groups = (("drafts_offered", "drafts_accepted"), ("hits", "lookups"), ("offloaded",), ("file_reads",))
+        totals = {k: 0 for group in counter_groups for k in group}
+        counter_last = engine_last0
         counted_last = engine_last0                     # the `last` whose windows are in st: a pass without a DONE adds none
         timed_last = engine_last0                       # the `last` whose decode time is in st
         path = getattr(self.request_ctx, "path", None)   # the API path serving this request
@@ -615,6 +618,11 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceCore
                         run_last = getattr(self.engine, "last", None)
                         with self.status_lock:
                             st["run_windows"] = st["run_tokens"] = 0
+                            # Engine.last already combines the runs of one pass. Sum across passes once per DONE,
+                            # dropping any counter that a pass did not supply instead of reporting a partial ratio.
+                            if isinstance(run_last, dict) and run_last is not counter_last:
+                                totals = {k: v + run_last[k] for k, v in totals.items() if run_last.get(k) is not None}
+                                counter_last = run_last
                             if isinstance(run_last, dict) and run_last is not counted_last and run_last.get("windows"):
                                 # the pass's windows as the engine counted them over all its runs (solo and slot)
                                 st["windows"] = (st.get("windows") or 0) + run_last["windows"]
@@ -822,6 +830,13 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceCore
                             # same object as before: no DONE arrived
                             last = dict(getattr(self.engine, "last", {}) or {}) \
                                 if getattr(self.engine, "last", None) is not engine_last0 else {}
+                            if last and counter_last is getattr(self.engine, "last", None):
+                                for group in counter_groups:
+                                    if all(k in totals for k in group):
+                                        last.update((k, totals[k]) for k in group)
+                                    else:
+                                        for k in group:
+                                            last.pop(k, None)
                             if (st.get("passes") or 0) > 1 and last.get("decode_ms") is not None:
                                 last["decode_ms"], last["generated"] = st["decode_ms"], st["decoded"]
                             if reused0 is not None and last.get("reused") is not None:
