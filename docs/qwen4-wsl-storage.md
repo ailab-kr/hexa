@@ -77,3 +77,56 @@ window and draft counts to the first start at that location.
 Pack SHA-256 `09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0`
 
 Engine SHA-256 `a7ef1dd4c026790071a0d31b00b24a47bb41cb90f9f65aa2a4d33eb1867b3a7f`
+
+## Reading the next input during a draft
+
+For one active DFlash2 request with direct I/O, Hexa can start reading
+the n-gram rows for the next known token as soon as the previous window
+has committed its token history. The GPU is already working on the draft.
+The verifier checks the row keys before using them. It can append reads
+for the remaining positions or fall back to gathering the full window
+if the keys differ.
+
+On the same RTX 5070 Ti at 300 W, a second comparison kept the model
+on ext4 and changed only the scheduling of the first read. A used
+`2c8fadb3` and B used `25508f75`. The [request data](qwen4-draft-prefetch.tsv)
+follow the same configuration, command, order and scoring described
+above. This comparison has its own baseline. The 12 chats in each start
+are the only requests used for the speed comparison. Component tests
+ran during part of B1's subsequent quality checks.
+
+| Start | Generated tok/s | Delivered tok/s | Median first text ms | Generation p10 tok/s | ms/window |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A1 | 225.58 | 145.96 | 425 | 192.12 | 7.397 |
+| B1 | 234.31 | 151.32 | 418 | 200.40 | 7.122 |
+| B2 | 234.34 | 151.37 | 415 | 200.76 | 7.121 |
+| A2 | 225.55 | 145.91 | 426 | 192.02 | 7.398 |
+
+Generation rose from 225.57 to 234.33 tokens/s (+3.88%) and
+delivery from 145.93 to 151.35 tokens/s (+3.71%). The paired
+95% intervals for the differences were +8.40 to +9.07 and +4.57 to
++6.34 tokens/s, respectively. These intervals describe the question
+sample. The two restarts per build give limited evidence about longer
+runs or other machines.
+
+Both builds generated 15,552 tokens over 9,320 decode windows in the
+two chat runs. The improvement came from shorter windows. All 93 texts
+and token counts matched across all four starts, including the same
+three exact failures, short fifth chapter and successful retrieval.
+There was no change to sampling, model weights or the context limit.
+The separate greedy check matched all 900 token IDs across three fixtures.
+Use the same assets and adaptive tier settings for this check.
+
+```sh
+python tools/greedy_identity.py "$REF" "$NEW" --model "$PACK" --tokens 300 -- \
+  --kv int8 --spec 8 --max-context 393216 --drafter dflash2 --expert-cache 6694 \
+  --expert-profile docs/configuration/qwen4-35b-ko.prof \
+  --draft-vocab docs/configuration/qwen4-35b-ko-dflash2.bin --pool-workers 12 \
+  --adapt-swaps 64 --adapt-every 6 --prefill-cpu-share 0 --reproducible \
+  --max-running 1 --exp request_tiers=1,cum_scale=1.10,kv_replay_mib=640 \
+  --ram-reserve-mib 4096 --vram-reserve-mib 416 --prefill auto:16384
+```
+
+Baseline SHA-256 `82dee65dc6ead6000318d9bd2b924ecab343c66fb86b1031aad76f54ee3682a3`
+
+Candidate SHA-256 `85340f2032bfc4d0ceed525ec3f8526296780d231a1547d52b1e870d19f3caf6`
