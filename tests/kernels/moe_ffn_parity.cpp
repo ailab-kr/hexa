@@ -3,7 +3,7 @@
 //
 //   - top_k, router, combine, group: against their definitions on the CPU.
 //   - the tensor-core gate_up and down (W4A16): against the dequantized weights with the activations rounded to f16 as the
-//     kernels read them; a pair's rows are bitwise the same alone and in windows of 8 to 128 rows.
+//     kernels read them; routed rows are bitwise the same alone and in windows from 2 to 128 rows.
 //   - router and top_k: a token's rows are bitwise the same in a window of 1, 8 and 12 rows and at any position in it.
 //   - a microbench line per kernel: microseconds per call, and the weight bytes the pairs read per second.
 #include "basalt/kernels/expert_plan.hpp"
@@ -356,19 +356,14 @@ int main() {
             report("gate_up_tile", "double, f16 activations", sh, 2e-3, hmax);
             report("down_tile", "double, the kernel's f16 h", sy, 1e-4, ymax);
         }
-        // invariance: row 5 alone, then inside windows of 8, 9, 31, 64 and 128 rows
+        // Compare every routed row with an independent single-token launch.
         int bad_t = 0;
-        // Two adjacent decode rows can share any number of experts. Reverse the
-        // shared picks so that a token's rank is not its neighbour's rank.
-        for (int shared = 0; shared <= K; ++shared) {
-            std::vector<int32_t> ids(2 * K);
-            for (int j = 0; j < K; ++j) {
-                ids[j] = j;
-                ids[K + j] = j < shared ? K - 1 - j : K + j;
-            }
+        auto check_rows = [&](int n, int shared, const std::vector<int32_t>& ids) {
+            CK(cudaMemset(th, 0xff, (size_t) n * K * F * sizeof(*th)));
+            CK(cudaMemset(ty, 0xff, (size_t) n * K * H * sizeof(*ty)));
             std::vector<float> y, h;
-            run(0, 2, ids, y, h);
-            for (int t = 0; t < 2; ++t) {
+            run(0, n, ids, y, h);
+            for (int t = 0; t < n; ++t) {
                 const auto begin = ids.begin() + t * K;
                 std::vector<float> single_y, single_h;
                 // Poison reused buffers before the independent reference launch.
@@ -377,10 +372,28 @@ int main() {
                 run(t, 1, std::vector<int32_t>(begin, begin + K), single_y, single_h);
                 const bool same = !std::memcmp(y.data() + t * K * H, single_y.data(), K * H * sizeof(float)) &&
                                   !std::memcmp(h.data() + t * K * F, single_h.data(), K * F * sizeof(float));
-                if (!same) std::printf("  pair with %d shared experts, row %d: h or y DIFFER\n", shared, t);
+                if (!same) std::printf("  %d rows with %d shared experts, row %d: h or y DIFFER\n", n, shared, t);
                 bad_t += !same;
             }
+        };
+        // Two adjacent decode rows can share any number of experts. Reverse the
+        // shared picks so that a token's rank is not its neighbour's rank.
+        for (int shared = 0; shared <= K; ++shared) {
+            std::vector<int32_t> ids(2 * K);
+            for (int j = 0; j < K; ++j) {
+                ids[j] = j;
+                ids[K + j] = j < shared ? K - 1 - j : K + j;
+            }
+            check_rows(2, shared, ids);
         }
+        // Rotate the same experts through every rank, up to and across a full tile.
+        for (int n = 3; n <= 9; ++n) {
+            std::vector<int32_t> ids(n * K);
+            for (int t = 0; t < n; ++t)
+                for (int j = 0; j < K; ++j) ids[t * K + j] = (j + t) % K;
+            check_rows(n, K, ids);
+        }
+        // Check one row in longer windows with varying expert overlap.
         for (const int spread : {E, 12}) {
             const auto all = choices(RW, spread);
             std::vector<float> y1, h1;
