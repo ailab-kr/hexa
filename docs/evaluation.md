@@ -338,6 +338,14 @@ The report records the tokenizer SHA-256. The `serial` rates use totals across t
 - `draft_acceptance` divides accepted proposals by all proposals. Shorter proposals can
   raise this ratio while slowing delivery. Check both rates and exact answers together.
 
+Pass `--draft-log PATH` to read the serial Qwen4 server's matching local log during the
+run. In `draft_phases.answer.prefix`, eligible windows exclude the initial, boundary
+and final windows. They include lookup and grammar proposals. A single-token window
+either offered no draft or rejected the first proposal. The two fractions report
+their combined share of eligible windows and logged window time. The accepted counts
+are cumulative. A null fraction means its denominator was zero. The log cannot tell
+whether an unverified candidate would have matched.
+
 With `--phases` alone the check skips retokenization. A missing or invalid counter in any
 request suppresses the affected aggregate. Incomplete streams fail the run. These short
 exact-answer fixtures measure the HTTP path. For conversation delivery use the final app

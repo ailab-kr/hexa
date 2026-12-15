@@ -28,6 +28,26 @@ C 5 5 7 100
         self.assertEqual(m["terminal"]["acceptance"], 0)
         self.assertEqual(m["all"]["tokens_per_window"], 1.8)
         self.assertEqual(m["all"]["acceptance"], 0.5)
+        self.assertEqual(m["all"]["prefix"]["eligible_windows"], 2)
+        self.assertEqual(m["answer"]["prefix"]["accepted_one_or_more"], 1)
+        self.assertIsNone(m["terminal"]["prefix"]["single_token_fraction"])
+        self.assertIsNone(m["boundary"]["prefix"]["single_token_time_fraction"])
+
+    def test_single_token_causes_and_time_share(self):
+        log = """R
+W 1 0 0 0 0 8
+W 1 0 0 1 0 1
+W 2 0 0 0 3 0
+W 4 3 0 3 5 7
+W 1 0 0 0 0 2
+"""
+        row = self.row(0, draft_n=4, draft_n_accepted=3, predicted_n=8, decode_window_tokens=8)
+        p = draft_phases([row], log.splitlines())["answer"]["prefix"]
+        self.assertEqual(p, dict(eligible_windows=3, no_offer_windows=1, first_rejected_windows=1,
+                                 accepted_one_or_more=1, accepted_two_or_more=1, accepted_three_or_more=1,
+                                 single_token_fraction=2 / 3, single_token_time_fraction=0.25))
+        zero = log.replace("1 0 1", "0 0 0").replace("0 3 0", "0 0 0").replace("3 5 7", "0 0 0")
+        self.assertIsNone(draft_phases([row], zero.splitlines())["all"]["prefix"]["single_token_time_fraction"])
 
     def test_exact_boundary_and_no_thinking(self):
         m = draft_phases([self.row(3), self.row(0)], (self.log * 2).splitlines())
@@ -38,7 +58,7 @@ C 5 5 7 100
         self.assertIsNone(m["boundary"]["acceptance"])
 
     def test_mismatch_or_incomplete_log_rejected(self):
-        for row in [self.row(9), self.row(None), self.row(True), self.row(draft_n=7),
+        for row in [self.row(9), self.row(None), self.row(True), self.row(draft_n=7), self.row(decode_window_tokens=8),
                     self.row(predicted_n=8), self.row(draft_n_accepted=3), self.row(decode_windows=6)]:
             with self.assertRaises(ValueError):
                 draft_phases([row], self.log.splitlines())
