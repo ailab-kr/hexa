@@ -88,3 +88,64 @@ the supported script ranges. It does not evaluate translation or infer a target 
 ## From report to fix
 
 Prioritize lost or corrupted output and reproducible regressions. Capture a failing case before changing one component. Check the affected language and a neighboring case that must remain unchanged. Include the smallest regression test and the before/after results in the pull request. For open-ended tasks, ask a fluent reviewer to document acceptable variants before scoring.
+
+## Audit recorded answers offline
+
+Use `tools.audit_answers` for final answers in Korean (`ko`), English (`en`),
+Japanese (`ja`) or Chinese (`zh`). It reads two UTF-8 JSON Lines files. Prepare
+the manifest before generating replies. Use unique opaque string IDs.
+
+Example `cases.jsonl`
+
+```json
+{"id":"01","language":"ko","expected":"서울"}
+{"id":"02","language":"ko","required":["회의실"],"allow":["Hexa"]}
+```
+
+Example `replies.jsonl`
+
+```json
+{"id":"02","status":"completed","answer":"Hexa 회의실에서 meet해요."}
+{"id":"01","status":"completed","answer":"서울"}
+```
+
+```sh
+python -m tools.audit_answers cases.jsonl replies.jsonl > report.json
+```
+
+The example has one exact match and one suggestion for review (`LATIN`).
+Only the final answer belongs in `answer`. Keep reasoning, tool output and
+credentials out of the files. The report includes IDs and SHA-256 hashes of
+the original UTF-8 answers. Hashes of short answers can be easy to guess.
+
+- A missing ID stays in the denominator. Empty replies, `failed`, `incomplete`
+  and `cancelled` statuses, mismatches, missing literals and suspected loops set
+  exit code 1. A malformed panel, duplicate ID or unexpected reply ID sets code 2.
+- `expected` compares NFC text after trimming outer whitespace. `required`
+  checks literal substrings. Neither grades meaning. Omit both for open-ended replies.
+- The loop check looks for at least six repetitions spanning at least 48
+  characters at the end, with a unit up to 96 characters containing a letter.
+  Inspect positives for intentional repetition. Matching exact answers are exempt
+  from the loop and script checks.
+- `review_scripts` lists unexpected writing systems for the requested answer
+  language. Suggestions alone do not fail a run. The check skips simple Markdown
+  code spans, ASCII web URLs, common abbreviations and the case-specific `allow`
+  list of literal terms. Names and unusual formatting can trigger false alarms.
+  A switch between languages sharing a script can go undetected.
+
+### Check the reviewer against independent labels
+
+Hide model names, settings, timings and automatic flags. Ask reviewers to
+label the original answers and bind each label to its unmodified answer hash.
+Use `yes` for unintended mixing, `no` for acceptable text and `unsure` for
+ambiguous cases. Use a fresh panel after tuning rules.
+
+```json
+{"id":"01","sha256":"<64 lowercase hexadecimal characters>","mixing":"no"}
+```
+
+Run `python -m tools.audit_answers cases.jsonl replies.jsonl --labels labels.jsonl`.
+Provide one label per manifest ID. A missing label or a stale hash stops scoring.
+The `validation` section reports false positives, misses and their denominators
+by language. Each rate is null when its denominator is zero. Unusable and
+uncertain cases have separate counts. Review both groups before comparing runs.
