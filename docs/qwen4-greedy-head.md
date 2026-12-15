@@ -7,6 +7,9 @@ extra bits tighten the bounds and reduce exact dot products in the second
 pass. This requires no model conversion or new setting. The draft model,
 generated tokens and context limit stayed fixed in the paired tests.
 
+See [follow-up experiments](qwen4-korean-followups.md) for corrections
+in ongoing chats, draft agreement, long inputs and server overhead.
+
 ## QuantumAI on a local WebSocket
 
 Across **44 Korean conversations** on Qwen4-35B-A3B NVFP4, generation
