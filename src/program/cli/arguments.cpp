@@ -129,6 +129,7 @@ std::optional<int> store_flag(const model::FlagRow& row, const model::FlagValue&
     case Flag::grammar: o.grammar = text == "on"; break;
     case Flag::script_filter:
         o.script_filter = text == "auto" ? CommonOptions::ScriptFilter::auto_mode
+                          : text == "auto-ko" ? CommonOptions::ScriptFilter::auto_ko
                           : text == "ban-cjk" ? CommonOptions::ScriptFilter::ban_cjk
                                               : CommonOptions::ScriptFilter::off;
         break;

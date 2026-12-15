@@ -86,6 +86,7 @@ struct PromptDecoder {
 };
 
 constexpr float kAutoPenalty = -10.0f;
+constexpr float kProsePenalty = -5.0f;
 
 }  // namespace
 
@@ -130,6 +131,21 @@ void ScriptVocab::add_token(size_t id, std::string_view bytes) {
     } else {
         prompt_codes_[id] = scripts_[id];
     }
+    if (bytes.find_first_of("<>`") != bytes.npos) {
+        scripts_[id] |= kMarkup;
+        return;
+    }
+    // Keep acronyms and isolated ASCII letters available. Accented Latin
+    // letters can themselves form a word piece.
+    int lower = 0;
+    for (size_t i = 0; i < bytes.size();) {
+        const uint32_t cp = json::next_cp(bytes, i);
+        if ((cp >= 0xc0u && cp <= 0x24fu && cp != 0xd7u && cp != 0xf7u) ||
+            (cp >= 0x1e00u && cp <= 0x1effu)) scripts_[id] |= kLatinChar | kLatinWord;
+        if ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z')) scripts_[id] |= kLatinChar;
+        lower = cp >= 'a' && cp <= 'z' ? lower + 1 : 0;
+        if (lower >= 2) scripts_[id] |= kLatinWord;
+    }
 }
 
 void ScriptVocab::omit_end(int32_t id) {
@@ -138,14 +154,17 @@ void ScriptVocab::omit_end(int32_t id) {
     prompt_codes_[(size_t) id] = 0;
 }
 
-void ScriptVocab::build(const std::vector<std::string>& token_bytes, const std::vector<int32_t>& end_ids) {
+void ScriptVocab::build(const std::vector<std::string>& token_bytes, const std::vector<int32_t>& end_ids,
+                        int32_t think_close) {
     reset(token_bytes.size());
+    think_close_ = think_close;
     for (size_t i = 0; i < token_bytes.size(); ++i) add_token(i, token_bytes[i]);
     for (int32_t e : end_ids) omit_end(e);
 }
 
-void ScriptVocab::build(const grammar::Vocab& vocab) {
+void ScriptVocab::build(const grammar::Vocab& vocab, int32_t think_close) {
     reset(vocab.size());
+    think_close_ = think_close;
     for (size_t i = 0; i < vocab.size(); ++i) add_token(i, vocab.bytes((int32_t) i));
     for (int32_t e : vocab.end_ids()) omit_end(e);
 }
@@ -176,7 +195,8 @@ std::shared_ptr<const std::vector<float>> ScriptVocab::bias(uint16_t banned_mask
     auto dst = std::make_shared<std::vector<float>>(scripts_.size(), 0.0f);
     const float val = hard_ban ? -std::numeric_limits<float>::infinity() : kAutoPenalty;
     for (size_t i = 0; i < scripts_.size(); ++i) {
-        if ((scripts_[i] & banned_mask) != 0) (*dst)[i] = val;
+        const uint16_t hit = scripts_[i] & banned_mask;
+        if (hit) (*dst)[i] = !hard_ban && hit == kLatinWord ? kProsePenalty : val;
     }
     bias_cache_.emplace(key, dst);
     return dst;
@@ -195,6 +215,10 @@ void ScriptVocab::combined_bias(const std::vector<float>& req_bias, uint16_t ban
 bool parse_script_filter(std::string_view value, CommonOptions::ScriptFilter& mode, uint16_t& extra) {
     using Filter = CommonOptions::ScriptFilter;
     extra = 0;
+    if (value == "auto-ko") {
+        mode = Filter::auto_ko;
+        return true;
+    }
     if (value == "off" || value == "ban-cjk") {
         mode = value == "off" ? Filter::off : Filter::ban_cjk;
         return true;
@@ -225,6 +249,7 @@ bool parse_script_filter(std::string_view value, CommonOptions::ScriptFilter& mo
 
 void ScriptGuard::begin(CommonOptions::ScriptFilter mode, const ScriptVocab* sv, const int64_t* prompt, size_t n_prompt,
                         uint16_t extra_allowed) {
+    prose = Prose::off;
     on = false;
     hard_ban = false;
     banned_mask = 0;
@@ -242,6 +267,14 @@ void ScriptGuard::begin(CommonOptions::ScriptFilter mode, const ScriptVocab* sv,
     if ((pmask & kScriptKana) != 0) allowed |= kScriptCJK;  // Japanese uses Kanji alongside Kana
     banned_mask = (uint16_t) (kAllGuardedScripts & ~allowed);
     on = banned_mask != 0;
+}
+
+void ScriptGuard::korean_turn(const ScriptVocab& sv, const int64_t* ids, size_t n) {
+    if (!on || hard_ban || sv.think_close_ < 0 || sv.prompt_scripts(ids, n) != kScriptHangul) return;
+    for (size_t i = 0; i < n; ++i) {
+        if ((uint64_t) ids[i] >= sv.size() || (sv.token_bits((int32_t) ids[i]) & ScriptVocab::kTags)) return;
+    }
+    prose = Prose::thinking;
 }
 
 }  // namespace basalt::program

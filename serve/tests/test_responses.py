@@ -274,7 +274,7 @@ class Demo(Server):
 
 class OverHttp(Server):
     def test_script_filter_is_request_scoped(self):
-        for mode in ("auto+hangul+cjk", "auto", "off", None):
+        for mode in ("auto+hangul+cjk", "auto-ko", "auto", "off", None):
             with self.subTest(mode=mode):
                 self.engine.requests.clear()
                 body = {"input": "東京-A7"}

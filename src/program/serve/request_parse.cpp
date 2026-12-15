@@ -81,7 +81,7 @@ Flow Request::parse() {
             else if (key == "grammar") req_grammar_text = tok.substr(eq + 1);
             else if (key == "script_filter") {
                 if (!parse_script_filter(tok.substr(eq + 1), req_script_filter, requested_scripts)) {
-                    std::printf("ERR script_filter: expected off, auto[+script...], or ban-cjk\n");
+                    std::printf("ERR script_filter: expected off, auto-ko, auto[+script...], or ban-cjk\n");
                     return Flow::next;
                 }
             }
@@ -261,13 +261,18 @@ Flow Request::parse() {
     }
     size_t sg_start = ids.size() > 512 ? ids.size() - 512 : 0;
     uint16_t sys_scripts = requested_scripts;
-    if (req_script_filter == CommonOptions::ScriptFilter::auto_mode && runtime_.o.turn_token >= 0) {
+    size_t content = ids.size(), end_turn = ids.size();
+    if ((req_script_filter == CommonOptions::ScriptFilter::auto_mode ||
+         req_script_filter == CommonOptions::ScriptFilter::auto_ko) && runtime_.o.turn_token >= 0) {
         for (size_t i = ids.size(); i-- > 0;) {
             if (ids[i] != runtime_.o.turn_token) continue;
             const int64_t next = (i + 1 < ids.size()) ? ids[i + 1] : -1;
             if ((runtime_.o.reply_role_token >= 0 && next == runtime_.o.reply_role_token) ||
-                (runtime_.o.system_role_token >= 0 && next == runtime_.o.system_role_token))
+                (runtime_.o.system_role_token >= 0 && next == runtime_.o.system_role_token)) {
+                end_turn = i;
                 continue;
+            }
+            content = std::min(i + 2, end_turn);
             sg_start = i;
             break;
         }
@@ -284,6 +289,8 @@ Flow Request::parse() {
     }
     script_guard.begin(req_script_filter, runtime_.script_vocab.get(), ids.data() + sg_start, ids.size() - sg_start,
                        sys_scripts);
+    if (req_script_filter == CommonOptions::ScriptFilter::auto_ko && content < end_turn && runtime_.script_vocab)
+        script_guard.korean_turn(*runtime_.script_vocab, ids.data() + content, end_turn - content);
 
     grammar_resamples = 0;
     grammar_dead = false;

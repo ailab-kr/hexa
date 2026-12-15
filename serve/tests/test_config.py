@@ -835,10 +835,11 @@ class Startup(unittest.TestCase):
     def test_script_filter(self):
         from serve.config import checked_sampling
         from serve.engine.process import ProcessEngine
-        for bad in ("auto+", "auto+hangul+hangul", "auto+unknown", "auto+cjk seed=1", "off+kana", 1, []):
+        for bad in ("auto+", "auto+hangul+hangul", "auto+unknown", "auto+cjk seed=1",
+                    "off+kana", "auto-ko+kana", 1, []):
             with self.assertRaisesRegex(ValueError, "script_filter"):
                 checked_sampling({"script_filter": bad})
-        for mode in ("off", "auto", "ban-cjk", "auto+hangul", "auto+kana+cyrillic"):
+        for mode in ("off", "auto", "auto-ko", "ban-cjk", "auto+hangul", "auto+kana+cyrillic"):
             checked_sampling({"script_filter": mode})
             self.assertIn(f"script_filter={mode}", ProcessEngine.sampling_keys({"script_filter": mode}))
         checked_sampling({"script_filter": None})

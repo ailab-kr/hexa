@@ -46,20 +46,19 @@ uint16_t classify_utf8_scripts(std::string_view text);
 /// Per-vocabulary script bitmask + bounded, thread-safe bias vector cache (shared across slots).
 class ScriptVocab {
 public:
-    void build(const std::vector<std::string>& token_bytes, const std::vector<int32_t>& end_ids);
-    void build(const grammar::Vocab& vocab);
+    void build(const std::vector<std::string>& token_bytes, const std::vector<int32_t>& end_ids,
+               int32_t think_close = -1);
+    void build(const grammar::Vocab& vocab, int32_t think_close = -1);
 
     bool empty() const { return scripts_.empty(); }
     size_t size() const { return scripts_.size(); }
 
-    uint16_t token_script(int32_t id) const {
-        return (id >= 0 && (size_t) id < scripts_.size()) ? scripts_[(size_t) id] : 0;
-    }
+    uint16_t token_script(int32_t id) const { return token_bits(id) & ~kTags; }
 
     /// Scripts of the prompt, including characters split across token boundaries.
     uint16_t prompt_scripts(const int64_t* ids, size_t n) const;
 
-    /// Cached n_vocab bias vector (-inf for hard_ban, -10.0f for soft penalty on `banned_mask`; 0.0f elsewhere).
+    /// Cached bias vector. Hard bans use -inf, soft script hits -10, Latin prose hits -5, other tokens 0.
     std::shared_ptr<const std::vector<float>> bias(uint16_t banned_mask, bool hard_ban) const;
 
     /// Combines `req_bias` (if non-empty) with `bias(banned_mask, hard_ban)` into `out`.
@@ -67,6 +66,17 @@ public:
                        std::vector<float>& out) const;
 
 private:
+    friend struct ScriptGuard;
+    uint16_t token_bits(int32_t id) const {
+        return (id >= 0 && (size_t) id < scripts_.size()) ? scripts_[(size_t) id] : 0;
+    }
+
+    // Separate from Unicode script masks. These bits never grant prompt permissions.
+    static constexpr uint16_t kLatinWord = 1u << 9;
+    static constexpr uint16_t kLatinChar = 1u << 10;
+    static constexpr uint16_t kMarkup = 1u << 11;
+    static constexpr uint16_t kTags = kLatinWord | kLatinChar | kMarkup;
+    int32_t think_close_ = -1;
     static constexpr size_t kMaxCachedBiases = 64;
     void reset(size_t size);
     void add_token(size_t id, std::string_view bytes);
@@ -85,6 +95,8 @@ private:
 struct ScriptGuard {
     static constexpr int kUnlockWindowTokens = 16;
 
+    enum class Prose : uint8_t { off, thinking, start, hangul };
+    Prose prose = Prose::off;
     bool on = false;
     bool hard_ban = false;
     uint16_t banned_mask = 0;
@@ -93,6 +105,8 @@ struct ScriptGuard {
 
     void begin(CommonOptions::ScriptFilter mode, const ScriptVocab* sv, const int64_t* prompt, size_t n_prompt,
                uint16_t extra_allowed = 0);
+
+    void korean_turn(const ScriptVocab& sv, const int64_t* ids, size_t n);
 
     /// Scans `out[first .. emit_a]` (stopping at `max_emit` or any id in `eos_ids`). If a banned script token is
     /// found at `miss`, in soft (`auto`) mode unlocks that script if the model's original pick already hit the same
@@ -107,7 +121,20 @@ struct ScriptGuard {
         int miss = -1;
         for (int i = first; i <= limit; ++i) {
             const int32_t tok = out[i];
-            const uint16_t orig_bits = sv->token_script(tok) & banned_mask;
+            const uint16_t bits = sv->token_bits(tok);
+            if (prose != Prose::off) {
+                if (prose == Prose::thinking) {
+                    if (tok == sv->think_close_) prose = Prose::start;
+                } else if ((bits & ScriptVocab::kMarkup) ||
+                           (prose == Prose::start && (bits & ScriptVocab::kLatinChar))) {
+                    prose = Prose::off;
+                    banned_mask &= ~ScriptVocab::kLatinWord;
+                } else if (prose == Prose::start && (bits & kScriptHangul)) {
+                    prose = Prose::hangul;
+                    banned_mask |= ScriptVocab::kLatinWord;
+                }
+            }
+            const uint16_t orig_bits = bits & banned_mask;
             if (orig_bits != 0) {
                 const int hit_pos = emitted_pos;
                 if (!hard_ban) {

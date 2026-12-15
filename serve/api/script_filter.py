@@ -6,10 +6,10 @@ SCRIPTS = frozenset(("cjk", "hangul", "kana", "cyrillic", "thai", "arabic", "heb
 def script_filter_key(mode) -> str:
     if mode is None:
         return ""
-    if mode in ("auto", "off", "ban-cjk"):
+    if mode in ("auto", "auto-ko", "off", "ban-cjk"):
         return f" script_filter={mode}"
     if isinstance(mode, str) and mode.startswith("auto+") and len(mode) <= 80:
         names = mode[5:].split("+")
         if len(set(names)) == len(names) and set(names) <= SCRIPTS:
             return f" script_filter={mode}"
-    raise ValueError("script_filter: expected off, ban-cjk or auto with optional +script names")
+    raise ValueError("script_filter: expected off, ban-cjk, auto-ko or auto with optional +script names")

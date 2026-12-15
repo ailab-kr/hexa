@@ -66,7 +66,7 @@ int SessionRuntime::init_before_input() {
     {
         auto sv = std::make_shared<basalt::program::ScriptVocab>();
         if (vocab_ && vocab_->vocab) {
-            sv->build(*vocab_->vocab);
+            sv->build(*vocab_->vocab, vocab_->block_header < 0 ? vocab_->think_close : -1);
         } else {
             std::vector<uint8_t> vj, tj;
             std::string serr;
@@ -78,7 +78,7 @@ int SessionRuntime::init_before_input() {
                 basalt::program::grammar::decode_pack_bytes(std::string_view((const char*) vj.data(), vj.size()),
                                                             std::string_view((const char*) tj.data(), tj.size()),
                                                             (size_t) n_vocab, ends, bytes, markers, serr)) {
-                sv->build(bytes, ends);
+                sv->build(bytes, ends, markers.block_header < 0 ? markers.think_close : -1);
             }
         }
         if (!sv->empty()) script_vocab = std::move(sv);

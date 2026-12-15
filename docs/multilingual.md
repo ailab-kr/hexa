@@ -78,6 +78,24 @@ column keeps its name and each row records its actual `script_filter`. The probe
 map explicit prompt requirements to scripts before inference. No generated answer
 or reference string is consulted.
 
+## Reduce stray Latin words in Korean prose
+
+With a matching server and native build, select `--script-filter auto-ko`
+or send `"script_filter": "auto-ko"` on one request. The default remains
+`off`. This adds a soft penalty to the existing `auto` policy in serve mode.
+
+The extra check needs a recognized turn boundary and a generated end-of-thinking
+token. The latest user text must contain Hangul and no detected Latin letters,
+other tracked scripts or code markers. After thinking, the first Hangul token
+enables the check. Latin text before that point leaves it off. A backtick or
+angle bracket disables it for the rest of the reply.
+
+A token containing consecutive lowercase ASCII letters or an accented Latin
+letter gets one redraw with a −5 logit adjustment. Uppercase acronyms and
+single ASCII letters remain available. A word split across tokens can still
+pass through. This heuristic can affect wanted terms, names or quotations.
+Use `"script_filter": "auto"` for translation, code and mixed-language work.
+
 ## Check the native script filter
 
 After building the CPU test target, run `ctest --test-dir <build-dir> -R "^script_guard_test$" --output-on-failure`.

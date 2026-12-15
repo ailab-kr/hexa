@@ -295,10 +295,62 @@ void test_vocab_and_guard() {
           "extra_allowed allows system-turn script and Greek is excluded from default auto-ban");
 }
 
+void test_korean_prose() {
+    using Filter = CommonOptions::ScriptFilter;
+    Filter mode{};
+    uint16_t extra = 0;
+    check(parse_script_filter("auto-ko", mode, extra) && mode == Filter::auto_ko && !extra,
+          "Korean prose is opt-in");
+    check(!parse_script_filter("auto-ko+cjk", mode, extra), "invalid Korean mode suffix");
+    ScriptVocab sv;
+    const std::vector<std::string> pieces = {"한국어", " word", "TV", "일상", "", "中", "é", "x", "<tool_call>", "`", "."};
+    sv.build(pieces, {}, 4);
+    ScriptGuard g;
+    auto start = [&](std::vector<int64_t> user) {
+        g.begin(Filter::auto_ko, &sv, user.data(), user.size());
+        g.korean_turn(sv, user.data(), user.size());
+    };
+    auto scan = [&](std::vector<int32_t> picks, int expected, int cap = 32) {
+        int a = (int) picks.size() - 1, emit = a, seen = -1;
+        check(g.check_window(&sv, picks.data(), 0, emit, a, cap, {}, {},
+              [&](int i, const std::vector<float>& bias, int32_t& token) {
+                  seen = i;
+                  check(bias[1] == -5 && bias[6] == -5 && bias[5] == -10, "combine word and script penalties");
+                  check(bias[0] == 0 && bias[2] == 0 && bias[7] == 0, "keep Hangul, acronyms and single letters");
+                  token = 3;
+                  return true;
+              }), "scan Korean window");
+        check(seen == expected, "redraw only after thinking and Korean text");
+        if (expected >= 0) check(emit == seen && a == seen && picks[seen] == 3, "truncate verified suffix");
+    };
+    start({0});
+    scan({1, 3, 1, 4, 0, 1, 8}, 5);
+    scan({2, 7, 6}, 2);
+    scan({8, 1}, -1);
+    start({0});
+    scan({4, 1, 0, 1}, -1);   // the answer starts in English
+    start({0, 7});
+    scan({4, 0, 1}, -1);
+    start({0, 5});
+    scan({4, 0, 1}, -1);
+    start({0});
+    scan({4, 0, 9, 1}, -1);
+    start({0});
+    scan({0, 4}, -1, 1);      // unseen closing token
+    scan({0, 1}, -1);
+    const int64_t ko[] = {0};
+    g.begin(Filter::auto_mode, &sv, ko, 1);
+    scan({4, 0, 1}, -1);
+    sv.build(pieces, {});
+    start({0});
+    scan({4, 0, 1}, -1);
+}
+
 }  // namespace
 
 int main() {
     test_defaults();
+    test_korean_prose();
     test_classify();
     test_byte_fallback();
     test_split_prompt();
