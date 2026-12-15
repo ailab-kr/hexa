@@ -16,6 +16,9 @@ server restarts before choosing where to store the pack.
 On a 24-core Core Ultra 7 270K Plus, [compare 12 and 20 CPU workers](qwen4-prose-workers.md)
 for single-request generation and visible delivery.
 
+See [the greedy output head measurements](qwen4-greedy-head.md) for
+44 Korean conversations and a separate server replay.
+
 ## Setup
 
 Use the same model, ranking, draft vocabulary and QuantumAI connection
