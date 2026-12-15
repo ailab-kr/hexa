@@ -7,6 +7,9 @@ adds the [auto-ko filter](multilingual.md#reduce-stray-latin-words-in-korean-pro
 It reduces stray Latin words while keeping acronyms such as TV and SNS.
 Keep `auto` for translation, code or exact spelling of foreign names.
 
+For faster first text on short questions, see the [optional thinking cap](qwen4-short-ko.md).
+It changes the tradeoff between generation speed and visible delivery.
+
 ## Setup
 
 Use the same model, ranking, draft vocabulary and QuantumAI connection

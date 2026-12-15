@@ -10,6 +10,8 @@
 
 한국어 글쓰기에서 외국어 단어가 섞인다면 [384K Prose 프리셋](docs/qwen4-korean-prose.md)을 사용해 보세요. 시작 시 GPU 메모리 여유분이 640MiB 이상인지 먼저 확인하세요.
 
+짧은 한국어 질문에는 [추론 예산 96토큰 옵션](docs/qwen4-short-ko.md)을 사용할 수 있습니다. QuantumAI에서 본문이 더 빨리 도착했지만 엔진 생성 속도는 낮아져 기본값은 꺼짐으로 유지했습니다.
+
 **현재 개발 초기 단계입니다.** [Strata](https://github.com/Niko1221/Strata)에서 출발한 [Basalt](https://github.com/jesdga95/basalt)를 포크했습니다. 이름은 현무암질 용암이 식으면서 생기는 육각형 주상절리에서 따왔습니다. 호환성을 위해 실행 파일 이름은 `basalt`, 모델 파일 확장자는 `.basalt`로 유지합니다. Hexa의 변경 사항을 사용하려면 이 저장소의 소스를 빌드하세요.
 
 ## GPU 없이 API부터 확인하기
