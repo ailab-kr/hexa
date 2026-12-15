@@ -7,12 +7,21 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace basalt::models::qwen4exp::serve {
 
 /// The smallest chunk the prompt split reads across the cards: a part whose chunk is below it is read on CUDA0 alone.
 constexpr int64_t kSplitMinChunk = 4096;
+
+/// A replay run can spend a fixed number of the startup plan's 32 MiB buckets. Never
+/// raise the available budget to match a previous run, even when the shortfall is small.
+inline int64_t replay_headroom_bytes(double mib, int64_t available) {
+    if (!std::isfinite(mib) || mib < 32 || mib > (double) (available >> 20) || std::fmod(mib, 32.0) != 0.0)
+        return -1;
+    return (int64_t) mib << 20;
+}
 
 /// The slots the cache keeps for a fit that backs `new_cells` more cells of KV beside `peers` other slots that hold cells.
 /// `floor`: the cache's floor for any prompt; `split_floor`: the slots of a chunk of kSplitMinChunk (0 without a layer

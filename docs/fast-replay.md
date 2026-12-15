@@ -146,3 +146,25 @@ EOS) have separate buckets. The first window counts only the generated token
 after any forced prompt rows. Mean window time sums the three native timing
 fields per window. Use visible answer tokens and end-to-end time to measure
 delivery speed. Window timing alone omits application overhead.
+
+## Reproduce a startup memory budget
+
+A long turn can grow the KV cache and evict different numbers of experts
+across restarts. This can change later answers even at temperature zero.
+On a single GPU with elastic KV and reproducible DFlash2 request tiers, look
+for `reproducible elastic KV: ... MiB free in the startup budget` after
+loading. Measure several starts. For example, if each has at least 672 MiB,
+set `engine.exp` to `"request_tiers=1,kv_replay_mib=672"` and keep any
+other experiment settings unchanged.
+
+The experimental value fixes the free space in the initial plan **before**
+the VRAM reserve is deducted. It does not allocate memory or change the
+configured context length. Use a positive multiple of 32 MiB no larger
+than the measured startup budget. Startup fails if the GPU cannot meet the
+request. Omit the key or use zero for the original automatic budget.
+
+Replay the same requests in order and compare output hashes and token counts.
+A smaller budget can evict more experts or limit admission. The live memory
+check still applies. Different histories, tools, output limits, model builds
+or concurrent GPU allocations can change results. Confirm long inputs
+separately before choosing a budget.

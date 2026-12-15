@@ -7,6 +7,7 @@
 #include "basalt/models/qwen4exp/kernels/dec_moe.hpp"
 #include "basalt/models/qwen4exp/shared_names.hpp"
 #include "../../../program/serve/session_engine.hpp"
+#include "admission.hpp"
 #include "session.hpp"
 
 namespace basalt::models::qwen4exp::serve {
@@ -331,6 +332,17 @@ basalt::model::Result Session::prepare() {
     if (b_ == 0) {
         if (std::string e; !e_.hold_pool_floor(e)) return {basalt::model::Status::Error, e};
         e_.init_repro_kv_budget();
+        const double mib = basalt::core::exp_flag("kv_replay_mib", 0);
+        if (mib != 0) {
+            if (!e_.request_tiers_.enabled || !e_.repro_kv_budget_ || !e_.stages.empty())
+                return {basalt::model::Status::Error, "kv_replay_mib requires request_tiers=1 and a single GPU with elastic KV"};
+            const int64_t tracked = e_.tracked_kv_vram();
+            const int64_t bytes = replay_headroom_bytes(mib, *e_.repro_kv_budget_ - tracked);
+            if (bytes < 0)
+                return {basalt::model::Status::Error, "kv_replay_mib must be a positive multiple of 32 within the startup budget"};
+            e_.repro_kv_budget_ = tracked + bytes;
+            basalt::log::info("basalt serve", "elastic KV replay: fixed startup headroom %lld MiB", (long long) (bytes >> 20));
+        }
         e_.state_kv_ceiling();
     }
     return {};

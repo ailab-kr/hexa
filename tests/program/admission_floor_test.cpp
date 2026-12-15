@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 
 static int g_fail = 0;
 #define CHECK(c)                                                                         \
@@ -16,6 +17,17 @@ using basalt::models::qwen4exp::serve::admission_floor_slots;
 using basalt::models::qwen4exp::serve::kSplitMinChunk;
 
 int main() {
+    using basalt::models::qwen4exp::serve::replay_headroom_bytes;
+    constexpr int64_t mib = 1ll << 20;
+    CHECK(replay_headroom_bytes(672, 704 * mib) == 672 * mib);
+    CHECK(replay_headroom_bytes(672, 672 * mib) == 672 * mib);
+    CHECK(replay_headroom_bytes(672, 672 * mib - 1) == -1);
+    CHECK(replay_headroom_bytes(671, 704 * mib) == -1);
+    CHECK(replay_headroom_bytes(32.5, 704 * mib) == -1);
+    CHECK(replay_headroom_bytes(-32, 704 * mib) == -1);
+    CHECK(replay_headroom_bytes(std::numeric_limits<double>::quiet_NaN(), 704 * mib) == -1);
+    CHECK(replay_headroom_bytes(std::numeric_limits<double>::infinity(), 704 * mib) == -1);
+
     constexpr int64_t kFloor = 320, kSplitFloor = 762, kLong = 32768;
     CHECK(kSplitMinChunk == 4096);
     // a read of a long prompt beside slots that hold cells keeps the slots of the smallest split chunk
