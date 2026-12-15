@@ -10,6 +10,9 @@ Keep `auto` for translation, code or exact spelling of foreign names.
 For faster first text on short questions, see the [optional thinking cap](qwen4-short-ko.md).
 It changes the tradeoff between generation speed and visible delivery.
 
+On WSL2, [compare model file locations](qwen4-wsl-storage.md) across
+server restarts before choosing where to store the pack.
+
 ## Setup
 
 Use the same model, ranking, draft vocabulary and QuantumAI connection
