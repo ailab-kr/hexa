@@ -16,6 +16,12 @@
 
 namespace basalt::program::serve {
 
+/// --draft-log FILE, opened once.
+FILE* Runtime::draft_log() {
+    static FILE* const f = basalt::platform::open_file_utf8(basalt::core::diagnostics().draft_log, "a");
+    return f;
+}
+
 // The slot's next window: its anchor and the drafts its drafter left (as many as the draft policy takes, as its drafter's
 // own length rule keeps, or in a confident window as many as the limit).
 void Runtime::slot_window_begin(int b, SlotWin& w, int limit) {
@@ -473,8 +479,7 @@ bool Runtime::slot_window_end(int b, SlotWin& w) {
         }
     }
     if (!basalt::core::diagnostics().draft_log.empty()) {
-        static FILE* const f = basalt::platform::open_file_utf8(basalt::core::diagnostics().draft_log, "a");
-        if (f != nullptr) {
+        if (FILE* f = draft_log()) {
             const auto msd = [](Clock::time_point x, Clock::time_point y) {
                 return std::chrono::duration<double, std::milli>(y - x).count();
             };
@@ -493,7 +498,6 @@ bool Runtime::slot_window_end(int b, SlotWin& w) {
                         std::fprintf(f, "C %lld %lld %lld %lld\n", (long long) sl.windows, (long long) tl->look.cpu_jobs,
                                      (long long) tl->look.cpu_entries, (long long) tl->look.cpu_blob_bytes);
                 }
-                std::fflush(f);
             }
         }
     }
@@ -503,6 +507,9 @@ bool Runtime::slot_window_end(int b, SlotWin& w) {
 }
 
 bool Runtime::end_slot(int b, const char* fin) {
+    // Cancellation can end a slot between windows, without a final window carrying fin.
+    if (!basalt::core::diagnostics().draft_log.empty())
+        if (FILE* f = draft_log()) std::fflush(f);
     if (const auto r = slot_session(b).finish_slot(); !r.ok()) {
         std::printf("ERR %s\n", r.message.c_str());
         return false;

@@ -96,10 +96,13 @@ def main() -> int:
 
     failures = 0
     with tempfile.TemporaryDirectory(prefix="basalt_batch_stop_") as tmp:
+        draft = Path(tmp) / "windows.log"
         eng = Engine([args.engine, "--model", args.model, "--serve", "--max-running", "2", "--spec", "1",
+                      "--draft-log", str(draft),
                       "--prompt-cache", "1", "--max-context", "4096", *extra], Path(tmp) / "engine.log")
         try:
             for j in STOPS:
+                before = draft.stat().st_size if draft.exists() else 0
                 toks, _ = admit(eng, prompt, 512)
                 while len(toks) < j:
                     f = eng.read().split()
@@ -107,8 +110,13 @@ def main() -> int:
                         toks.extend(int(x) for x in f[2:])
                 eng.send("BSTOP 0")
                 kept = toks[:j]
-                while eng.read().split()[0] != "BDONE":
+                while (done := eng.read().split())[0] != "BDONE":
                     pass
+                # A stop between windows must publish the last window before the next request marker.
+                records = draft.read_bytes()[before:]
+                windows = [row for row in records.splitlines() if row.startswith(b"W ")]
+                if len(windows) < int(done[7]) or not records.endswith(b"\n"):
+                    raise RuntimeError(f"incomplete draft log after BSTOP: {len(windows)} windows for {done[7]}")
                 conversation = prompt + kept + [prompt[-1]]
                 _, reused = admit(eng, conversation, 2)
                 eng.send("BSTOP 0")
