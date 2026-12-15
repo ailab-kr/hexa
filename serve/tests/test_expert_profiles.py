@@ -1,4 +1,5 @@
 """Profile ranking, validation and replay configuration contracts."""
+import hashlib
 import json
 import struct
 import unittest
@@ -120,6 +121,35 @@ class Profiles(unittest.TestCase):
             self.assertEqual(words[words.index(flag) + 1], value, flag)
         profile = ROOT / words[words.index("--expert-profile") + 1]
         self.assertEqual(read_profile(profile.read_bytes())[0], (40, 256))
+
+    def test_5070ti_korean_chat(self):
+        path = ROOT / "docs/configuration/qwen4-35b-5070ti-384k-chat.json"
+        (args, _, words, _), = model_settings(build_parser(), ["--config", str(path)])
+        self.assertEqual(Path(args.model), path.with_name("Qwen4-35B-A3B-NVFP4.basalt"))
+        self.assertEqual((args.alias, args.port), ("qwen4-code", 8080))
+        self.assertEqual((args.gpu, args.max_running, args.reasoning_effort), ("0", 1, "low"))
+        self.assertIsNone(args.reasoning_budget_tokens)
+        self.assertEqual((args.temperature, args.seed, args.answer_loop_tokens), (0, 97, 64))
+        self.assertIn("--reproducible", words)
+        self.assertNotIn("--diag-tier-frozen", words)
+        for flag, value in {
+            "--kv": "int8", "--max-context": "393216", "--drafter": "dflash2",
+            "--spec": "8", "--script-filter": "auto", "--prefill": "auto:16384",
+            "--ram-reserve-mib": "4096", "--prefill-cpu-share": "0", "--conversation-cache-min-tokens": "256",
+            "--adapt-swaps": "64", "--adapt-every": "6", "--peer-adapt-swaps": "0",
+            "--expert-cache": "6694", "--pool-workers": "12", "--vram-reserve-mib": "480",
+            "--exp": "request_tiers=1,cum_scale=1.10", "--prompt-cache": "2",
+        }.items():
+            self.assertEqual(words[words.index(flag) + 1], value, flag)
+        profile = (ROOT / words[words.index("--expert-profile") + 1]).read_bytes()
+        vocab = (ROOT / words[words.index("--draft-vocab") + 1]).read_bytes()
+        self.assertEqual(read_profile(profile)[0], (40, 256))
+        self.assertEqual(hashlib.sha256(profile).hexdigest(),
+                         "88985c0faad8a4adf9400be4f9946f7e1f7be52cfbe4298cc1aad6d6767fd940")
+        ids = struct.unpack("<47039i", vocab)
+        self.assertEqual(list(ids), sorted(set(ids)))
+        self.assertEqual(hashlib.sha256(vocab).hexdigest(),
+                         "dc2d85d9ea25339abad15810d1992e5bc6dd6c2948eba5b53fef8071d5d69f9b")
 
     def test_general_serial(self):
         path = ROOT / "docs/configuration/qwen4-35b-5070ti-general.json"

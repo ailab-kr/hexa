@@ -22,7 +22,8 @@ SOURCE = frozenset({".c", ".h", ".cpp", ".hpp", ".cu", ".cuh", ".inc", ".in", ".
 SOURCE_NAMES = frozenset({"CMakeLists.txt", "Dockerfile"})
 DATA = frozenset({".json", ".md", ".txt", ".ids", ".prof", ".tsv", ".allow", ".lock",  # documents, fixtures, lists
                   ".svg", ".png", ".webp", ".gif", ".woff2", ".mp4"})                  # images, fonts, video
-DATA_NAMES = frozenset({"LICENSE", "THIRD_PARTY_LICENSES", ".gitignore", ".gitattributes", ".dockerignore"})
+DATA_NAMES = frozenset({"LICENSE", "THIRD_PARTY_LICENSES", ".gitignore", ".gitattributes", ".dockerignore",
+                        "qwen4-35b-ko-dflash2.bin"})
 
 # Third-party code kept as its upstream wrote it. A path ending in "/" is a directory.
 VENDORED = (

@@ -1,0 +1,41 @@
+{
+  "version": 2,
+  "models": [
+    {
+      "alias": "qwen4-code",
+      "model": "Qwen4-35B-A3B-NVFP4.basalt",
+      "kv": "int8",
+      "max-context": 393216,
+      "drafter": "dflash2",
+      "reasoning-effort": "low",
+      "gpu": "0",
+      "script-filter": "auto",
+      "temperature": 0,
+      "seed": 97,
+      "spec": 8,
+      "answer-loop-tokens": 64
+    }
+  ],
+  "engine": {
+    "ram-reserve-mib": 4096,
+    "max-running": 1,
+    "reproducible": true,
+    "adapt-swaps": 64,
+    "peer-adapt-swaps": 0,
+    "prefill-cpu-share": 0,
+    "expert-cache": 6694,
+    "expert-profile": "docs/configuration/qwen4-35b-ko.prof",
+    "vram-reserve-mib": 480,
+    "pool-workers": 12,
+    "adapt-every": 6,
+    "exp": "request_tiers=1,cum_scale=1.10",
+    "prefill": "auto:16384",
+    "conversation-cache-min-tokens": 256,
+    "prompt-cache": 2,
+    "draft-vocab": "docs/configuration/qwen4-35b-ko-dflash2.bin"
+  },
+  "server": {
+    "port": 8080,
+    "host": "127.0.0.1"
+  }
+}

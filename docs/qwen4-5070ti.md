@@ -1,10 +1,11 @@
 # Qwen4-35B-A3B on one or two RTX 5070 Ti cards
 
-These optional configurations target the NVFP4 pack. Serial presets and general use one slot.
-The others use four. All use INT8 KV and low reasoning. The long-document preset
-allows 393,216 tokens, general allows 12,288 and the others allow 8,192.
-Serial mixed, general, short and 384K
-use a [multilingual ranking](configuration/qwen4-35b-serial-mixed.prof).
+These optional configurations target the NVFP4 pack. Serial, general and both
+384K presets use one slot. The others use four. All use INT8 KV and low
+reasoning. Both 384K presets allow 393,216 tokens, general allows 12,288
+and the others allow 8,192. Serial mixed, general, short and fixed 384K use
+a [multilingual ranking](configuration/qwen4-35b-serial-mixed.prof).
+384K Chat uses a [Korean chat ranking](configuration/qwen4-35b-ko.prof).
 The remaining presets use a [code ranking](configuration/qwen4-35b-code.prof).
 Keep the rankings under
 `docs/configuration/` in the working directory. Copy the chosen JSON next to
@@ -17,7 +18,8 @@ Keep the rankings under
 | One card, mixed prompts | [Serial mixed](#serial-generation-with-cuda-graphs) | One slot with a multilingual expert ranking |
 | One card, longer outputs | [General](#general-generation-on-a-cpu-with-spare-cores) | One slot with 16 CPU expert workers |
 | One card, short independent requests | [Short](#short-independent-requests) | One slot, skip parking conversations under 256 tokens |
-| One card, long documents | [384K](#long-documents-on-one-card) | DFlash2 with a 16,384-token prompt chunk limit |
+| One card, Korean conversation | [384K Chat](#korean-chat-on-one-card) | One slot, adaptive experts and Korean draft vocabulary |
+| One card, long documents | [384K](#long-documents-on-one-card) | Fixed ranking and a 16,384-token prompt chunk limit |
 | One card, independent tasks | [Batch](#optional-batch-preset-for-four-independent-requests) | Optimized for four concurrent requests with no conversation reuse |
 | Two cards, try first | [2x peer](configuration/qwen4-35b-5070ti-2x-peer.json) | GPU 0 runs all layers and DFlash2. GPU 1 computes additional experts and can help with long prompt reads |
 | Two cards, alternative | [2x split](configuration/qwen4-35b-5070ti-2x-split.json) | Divides layers and KV across GPUs by available memory and uses MTP because DFlash2 cannot run across a layer split |
@@ -699,13 +701,38 @@ and times against the native summaries including warmup. An earlier
 screen omitted the time for a token sampled before admission. We discarded
 that result and fixed the accounting in e1e34a4f.
 
+### Korean chat on one card
+
+For Qwen4-35B-A3B NVFP4 on one 16 GB RTX 5070 Ti, copy the
+[384K Chat configuration](configuration/qwen4-35b-5070ti-384k-chat.json)
+next to the model. Keep the [expert ranking](configuration/qwen4-35b-ko.prof)
+and [draft token IDs](configuration/qwen4-35b-ko-dflash2.bin) in
+`docs/configuration/` and launch from the repository root. For another
+working directory, set both `expert-profile` and `draft-vocab` to absolute
+paths. Use the same pack and tokenizer as the [vocabulary recipe](#optional-korean-dflash-2-vocabulary-for-qwen4).
+
+```sh
+cp docs/configuration/qwen4-35b-5070ti-384k-chat.json models/
+bin/basalt serve --config models/qwen4-35b-5070ti-384k-chat.json
+```
+
+For a separately started server, set QuantumAI's `auto_start_llm` to
+`false`, `llm_port` to `8080`, `model_name` to `"qwen4-code"` and `ctx` to
+`393216`. Match the port and alias if you change them in the preset.
+Check the Hexa startup log for `adapt-swaps=64`,
+`pool=12` and `ctx=393216`. The preset starts with 6,694 expert slots,
+uses a 480 MiB reserve and adjusts placement as requests arrive.
+The model defaults to temperature zero and seed 97. Client sampling
+overrides and changes to request order or available VRAM can change replay.
+The [repetition cutoff](configuration/sampling.md#repeated-text-in-chat-answers)
+can stop intentional repetition. Count truncated responses as incomplete.
+See the [app validation](qwen4-korean-replay.md#operating-decision).
+
 ### Long documents on one card
 
-This is the recommended starting point for Korean conversation with long
-documents on a 16 GB RTX 5070 Ti. Keep the mixed ranking, low reasoning and
-one slot. The preset uses a fixed expert ranking with eight CPU workers and
-a 512 MiB VRAM reserve. The [application trials](qwen4-korean-replay.md#operating-decision)
-tested adaptive alternatives. Their rates do not describe this preset.
+The original configuration keeps fixed expert placement, the mixed
+ranking, eight CPU workers and a 512 MiB VRAM reserve. Use it to
+reproduce the retrieval checks below or to keep the previous behavior.
 
 Use the [384K preset](configuration/qwen4-35b-5070ti-384k.json) for one
 request at a time. Copy it next to the pack and start from the repository root.

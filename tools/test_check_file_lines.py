@@ -47,6 +47,7 @@ class Limit(unittest.TestCase):
 
     def test_data_documents_and_binary_files_have_no_limit(self):
         files = [self.write(p, cfl.LIMIT * 5) for p in ("fixtures/golden.json", "docs/a.md", "data/vocab.txt",
+                                                        "docs/configuration/qwen4-35b-ko-dflash2.bin",
                                                         "docs/img/a.gif", "web/fonts/a.woff2", "THIRD_PARTY_LICENSES")]
         self.assertEqual(self.found(*files), [])
 

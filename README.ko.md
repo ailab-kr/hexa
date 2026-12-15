@@ -6,7 +6,7 @@
 
 **우리의 비전**은 GPU와 모델, 사용 언어와 작업에 맞춰 추론 방식을 조정해 정확한 답변을 더 빨리 전달하는 것입니다. 짧은 일상 대화와 복잡한 계산에는 필요한 추론량이 다릅니다. [6단계 로드맵](#로드맵)의 출발점은 사용자가 실제로 받는 본문의 속도를 측정하고, 속도를 높여도 정확도와 재현성이 유지되는지 검증하는 일입니다.
 
-**RTX 5070 Ti 16GB 한 장에서 한국어 대화와 장문 문서를 다룰 때** Qwen4-35B-A3B NVFP4의 [384K 프리셋](docs/qwen4-5070ti.md#long-documents-on-one-card)을 권장합니다. 문맥 한도 393,216토큰, 저강도 추론, INT8 KV, DFlash2, 혼합 전문가 순위를 유지합니다. [선정 근거](docs/qwen4-korean-replay.md#operating-decision)에는 정확도와 실패 시간까지 포함한 본문 전달 속도를 함께 기록했습니다.
+**RTX 5070 Ti 16GB 한 장에서 한국어 대화를 할 때** Qwen4-35B-A3B NVFP4의 [384K Chat 프리셋](docs/qwen4-5070ti.md#korean-chat-on-one-card)을 권장합니다. 문맥 한도 393,216토큰과 저강도 추론을 유지하면서 자주 쓰는 전문가를 GPU에 배치하고 한국어 초안 어휘를 확장합니다. [QuantumAI 검증 결과](docs/qwen4-korean-replay.md#operating-decision)에서 정확도, 장문 재현성, 본문 전달 속도를 확인할 수 있습니다. [기존 고정 배치 프리셋](docs/qwen4-5070ti.md#long-documents-on-one-card)도 계속 사용할 수 있습니다.
 
 **현재 개발 초기 단계입니다.** [Strata](https://github.com/Niko1221/Strata)에서 출발한 [Basalt](https://github.com/jesdga95/basalt)를 포크했습니다. 이름은 현무암질 용암이 식으면서 생기는 육각형 주상절리에서 따왔습니다. 호환성을 위해 실행 파일 이름은 `basalt`, 모델 파일 확장자는 `.basalt`로 유지합니다. Hexa의 변경 사항을 사용하려면 이 저장소의 소스를 빌드하세요.
 
@@ -84,7 +84,7 @@ Python 실행 결과를 묻는 작업에는 [Qwen4 코드 전용 설정](docs/mo
 
 ## 로드맵
 
-[한국어 대화 실험과 요청별 측정값](docs/qwen4-korean-replay.md) · RTX 5070 Ti 한 장(300W)에서 전문가 배치를 바꾸자 완료 답변의 본문 전달 속도는 초당 113.55토큰에서 128.91토큰으로 높아졌습니다. 실패 시간까지 포함하면 107.08과 107.38로 차이가 작아 기본 설정을 유지했습니다.
+[QuantumAI에서 검증한 384K Chat](docs/qwen4-korean-replay.md#validation-in-quantumai) · RTX 5070 Ti 한 장(300W)에서 로컬 앱 백엔드로 392,679토큰 문서 검색 후 한국어 대화 20건을 진행했습니다. 이 과정을 두 번 반복해 총 40건을 모두 완료했고, 초당 생성 226.0토큰, 본문 전달 126.6토큰을 기록했습니다. [이전 100문항 실험](docs/qwen4-korean-replay.md#what-the-client-received)에는 실패 시간이 본문 전달 속도에 미친 영향도 기록했습니다.
 
 **현재 집중하는 일은 1단계 채점 검증입니다.** RTX 5070 Ti 16GB 한 장에서 Qwen4-35B-A3B NVFP4의 한국어 일반 대화를 우선 평가합니다. [본문 전달 속도 측정](docs/evaluation.md#measure-visible-output-and-draft-acceptance)과 [누적 사용량 기반 전문가 순위 저장](docs/fast-replay.md#choose-how-to-rank-experts-during-calibration)은 지금 실험할 수 있습니다. 언어와 작업에 따른 자동 선택은 앞으로 연구할 기능입니다.
 

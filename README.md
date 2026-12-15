@@ -6,7 +6,7 @@
 
 **Our vision** is to deliver accurate answers sooner by adapting inference to the GPU, model, language and task. A short conversation and a difficult calculation need different amounts of reasoning. Our [six-stage roadmap](#roadmap) starts with measuring what reaches the user and checking that faster answers remain correct and reproducible.
 
-**Recommended for Korean chat and long documents on one RTX 5070 Ti (16 GB)** · Start with the [384K preset](docs/qwen4-5070ti.md#long-documents-on-one-card) for Qwen4-35B-A3B NVFP4. Keep low reasoning, INT8 KV, DFlash2 and the mixed expert ranking. [Why we kept this baseline](docs/qwen4-korean-replay.md#operating-decision) covers answer quality and the time lost to failed turns.
+**Korean conversation on one RTX 5070 Ti (16 GB)** · Use [384K Chat](docs/qwen4-5070ti.md#korean-chat-on-one-card) for Qwen4-35B-A3B NVFP4. It keeps the 393,216-token limit and low reasoning, adapts GPU expert placement and expands the Korean draft vocabulary. See the [QuantumAI checks](docs/qwen4-korean-replay.md#operating-decision) for accuracy, replay and delivery rates. The [fixed 384K preset](docs/qwen4-5070ti.md#long-documents-on-one-card) remains available.
 
 **Project status · Early development.** Hexa is a fork of [Basalt](https://github.com/jesdga95/basalt), which builds on [Strata](https://github.com/Niko1221/Strata). The name comes from the hexagonal columns found in cooling basalt. The native executable is still called `basalt` and model files keep their `.basalt` extension. Build from this repository to get Hexa's changes.
 
@@ -84,7 +84,7 @@ For Python output questions, try the [Qwen4 coding preset](docs/models/qwen4-35b
 
 ## Roadmap
 
-[Korean chat experiment and per-turn data](docs/qwen4-korean-replay.md) · On one 300 W RTX 5070 Ti, changing expert placement raised completed answer delivery from 113.55 to 128.91 tokens/s. Including failed turns, the rates were 107.08 and 107.38. We kept the existing defaults.
+[384K Chat in QuantumAI](docs/qwen4-korean-replay.md#validation-in-quantumai) · On one 300 W RTX 5070 Ti, the local app backend generated 226.0 tokens/s and delivered 126.6 visible tokens/s across two runs of 20 Korean chats. Each run followed a 392,679-token retrieval test. All 40 chats completed. The [earlier 100-chat experiment](docs/qwen4-korean-replay.md#what-the-client-received) shows how failures affect delivery.
 
 **Current focus · Stage 1.** We are validating how we score Korean conversation on Qwen4-35B-A3B NVFP4 with one RTX 5070 Ti (16 GB). The [visible output measurements](docs/evaluation.md#measure-visible-output-and-draft-acceptance) and [usage-based expert ranking](docs/fast-replay.md#choose-how-to-rank-experts-during-calibration) are available for experiments. Automatic selection by language and task is a research goal.
 
