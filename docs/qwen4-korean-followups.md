@@ -132,3 +132,100 @@ server runs the residual after input and generation averaged 4.93 ms
 per request, including local transport. Removing that entire residual
 at fixed output and engine time would move delivery from 151.54 to
 151.80 tokens/s. This comparison covers one local request at a time.
+
+## Locating the first missed Hangul token
+
+A second diagnostic build captured the top 16 candidates for each of
+the first two draft positions. We matched all draft and verification
+records byte for byte with the earlier traces before using these
+counts. The diagnostic builds were excluded from speed tests.
+
+| Questions | First mismatches with Hangul target | Missing from static list | Outside top 16 | Inside top 16 |
+| --- | ---: | ---: | ---: | ---: |
+| 44 single turns | 3,329 | 0 | 1,951 | 1,378 |
+| Final 16 of those 44 | 1,219 | 0 | 695 | 524 |
+| 30 turns across 10 threads | 1,951 | 0 | 1,091 | 860 |
+
+In 5,658 positions where the next token contained Hangul, the raw
+top-ranked candidate matched 1,940 times. After selection, 2,329
+matched. Of 2,304 windows that checked at least two drafts, both
+proposals matched 693 times. Both targets appeared in their respective
+shortlists in 1,157 windows. This is a property of the recorded paths.
+The next window can change when the draft changes.
+
+We tried adding one Hangul token that had followed a matching suffix
+of two to eight tokens in text already emitted in that thread. Before
+thresholding, this recovered 1 of the 695 missing targets on the final
+16 and 4 of 1,091 on the ten threads. A threshold chosen on the first
+28 chats gave zero net improvement on both evaluations. No serving
+change was made. See [shortlist counts](qwen4-head-ranking.tsv) and
+[history test](qwen4-head-history.tsv). In the shortlist table, pairs
+count positions with two proposals verified. Pair matches require both
+emitted tokens to agree with the draft.
+
+## Replaying the original 384K Prose questions
+
+We checked the question file and executable digests against the
+[original Prose test](qwen4-korean-prose.md#controlled-replay). A in
+this section is the older Prose executable with digest starting
+`9b706b69`. B and C use `3cd43a7b`. We kept the model on WSL2 ext4,
+used the same local Python service and QuantumAI app for all builds,
+and ran A B C C B A. Each start had a separate 392,679-token retrieval
+check followed by the original 100 tasks in order.
+
+| Executable, workers | Generation | Delivery | First text, median ms |
+| --- | ---: | ---: | ---: |
+| Early Prose, 12 | 235.27 | 134.77 | 515.1 |
+| Current, 12 | 250.91 | 143.19 | 512.1 |
+| Current, 20 | 253.76 | 144.67 | 515.3 |
+
+Generation and delivery cover only the 20 chats and are in tokens/s.
+C gained 7.86% and 7.35% over the early executable, respectively.
+These gains include changes before the greedy screen. Each build
+returned identical texts and counts across the six starts, with 76/79
+literal matches. IDs 103, 150 and 156 contained an extra particle.
+The story used 2,383 tokens, with eight ordered chapters of at least
+428 characters and the required ending. Three chat replies included
+seven Han characters in total.
+
+In C, the photo organization question reached 302.48 and 300.87
+generated tokens/s. Its 1,231 generated tokens included 905 reasoning
+tokens. Only 325 tokens were visible. Delivery was 76.81 and 76.47
+tokens/s. Just 2 of 40 turns reached 250 generated and 150 delivered
+tokens/s together. A separate transcription control (187) returned the
+correct three-token text after about 19 seconds. The trace reported
+12,288 reasoning tokens. We counted it in accuracy only.
+
+The [replay table](qwen4-head-legacy.tsv) distinguishes agreement with
+A in this run from agreement with the saved historical text. Only
+77/100 texts matched the earlier archive. The automatically inserted
+date and environment path differed in all 100 normalized inputs.
+The speed comparison above uses the matched inputs from this run.
+
+## Explicit copying and extraction
+
+A dedicated run used the same 20-worker configuration and changed only
+the model entry's `reasoning-budget-tokens`. After the cold context
+check and one warm-up, we asked 15 original questions and 32 additional
+ones about literal strings or extracted values. We ran default, 96,
+32, 32, 96, default. Each answer had to finish without tools and
+match the expected string after trimming only outer whitespace.
+
+| Budget | Correct | Total seconds | Median ms | Mean seconds on ID 187 |
+| --- | ---: | ---: | ---: | ---: |
+| Prose default | 94/94 | 80.24 | 345.84 | 19.00 |
+| 96 | 94/94 | 35.79 | 345.02 | 0.52 |
+| 32 | 92/94 | 29.77 | 316.56 | 0.33 |
+
+The 96-token budget reduced aggregate time by 55.4%. Excluding ID 187,
+the reduction was 17.8%. On the new 32 alone it was 11.5%. Median time
+changed little. The limit left room for closing tokens, so reported
+reasoning on ID 187 was 112 tokens with a budget of 96. At 32, both
+attempts on ID 184 returned the entire assignment when asked for only
+the value after the equals sign.
+
+For a dedicated copy or extraction instance matching the setup above,
+set `"reasoning-budget-tokens": 96` in the model entry. This affects
+other requests on that instance, so keep the general Prose defaults
+for mixed use. The [copy measurements](qwen4-head-transcription.tsv)
+use TA for default, TB for 96 and TC for 32.

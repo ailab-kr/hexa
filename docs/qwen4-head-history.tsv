@@ -1,0 +1,4 @@
+group	min_length	min_count	min_share	max_score_exclusive	n	pairs	old	old2	missing	suggested	possible	switches	wins	losses	net	net2
+fit28	2	1	0	0.4	4481	1920	2167	754	1256	70	0	0	0	0	0	0
+final16	2	1	0	0.4	2894	1342	1531	537	695	36	1	0	0	0	0	0
+threads30	2	1	0	0.4	4650	2198	2516	919	1091	150	4	1	0	0	0	0
