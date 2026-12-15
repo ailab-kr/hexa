@@ -10,6 +10,7 @@
 //
 //     build/mid_chain_parity [iters] [--hold <ms>]
 //     build/mid_chain_parity --a3b-bench   (timing only, Qwen4-35B-A3B's widths: see a3b_bench)
+//     build/mid_chain_parity --a3b-i8-bench (row-scaled INT8, full chain and pair at each verification width)
 //     build/mid_chain_parity --a3b-parity  (bitwise against the replaced kernels at Qwen4-35B-A3B's widths: see a3b_parity)
 //
 // --hold: one launch with one SM held by another stream's kernel for <ms> (as a host-gated spin kernel beside it would
@@ -129,11 +130,27 @@ struct Bufs {
 };
 }  // namespace
 
+// A dense INT8 matrix stores the codes of all rows first, then one FP32 scale per row.
+static std::vector<uint8_t> a3b_weights(int type, int rows, int cols, std::mt19937& rng) {
+    if (type != K::kNativeI8Row) return rand_type_host(type, (size_t) rows * (cols / 256), rng);
+    const size_t codes = (size_t) rows * cols;
+    std::vector<uint8_t> w(codes + rows * sizeof(float));
+    for (size_t i = 0; i < codes; ++i) w[i] = (uint8_t) (rng() & 0xff);
+    for (int r = 0; r < rows; ++r) {
+        const float scale = (float) (1 + rng() % 256) / 65536.0f;
+        std::memcpy(w.data() + codes + r * sizeof(float), &scale, sizeof(float));
+    }
+    return w;
+}
+
 // --a3b-bench: the mid chain at Qwen4-35B-A3B's widths (2048 wide, 32 GDN value heads, Q6_K projections), cold weights (48
 // distinct layers, more than L2 holds), plain launches in a graph: the whole chain, its projection pair alone (the weight
 // stream without the recurrence), today's dense_tc_pair, and dense_tc over the same bytes as one projection; then the chain's
 // phase times from its stamps.  Timing only: the inputs are random and nothing is compared.
-static int a3b_bench() {
+// --a3b-i8-bench uses row-scaled INT8 throughout. The separate matrices each have their own scale tail, so
+// concatenating them would give the wrong layout. The INT8 specialization has no stamping instance.
+static int a3b_bench(bool i8) {
+    const int ty = i8 ? K::kNativeI8Row : 14;
     namespace Q = basalt::models::qwen4exp;
     Q::active_shape_index_ref() = Q::kA3bShape;
     const int N = 2048, HV = 32, HK = 16, S = 128, C = 2 * HK * S + HV * S, ZV = HV * S, NQ = C, NZ = ZV, NO_IN = ZV, NO = N, NB = N / 256;
@@ -157,10 +174,12 @@ static int a3b_bench() {
     struct L3 { uint8_t *wq, *wz, *wo, *wcat; K::DecRecArgs rec; };
     std::vector<L3> ls(NL);
     for (auto& l : ls) {
-        auto hq = rand_type_host(14, (size_t) NQ * NB, rng), hz = rand_type_host(14, (size_t) NZ * NB, rng);
-        l.wq = upload(hq); l.wz = upload(hz); l.wo = upload(rand_type_host(14, (size_t) NO * (NO_IN / 256), rng));
-        hq.insert(hq.end(), hz.begin(), hz.end());
-        l.wcat = upload(hq);
+        auto hq = a3b_weights(ty, NQ, N, rng), hz = a3b_weights(ty, NZ, N, rng);
+        l.wq = upload(hq); l.wz = upload(hz); l.wo = upload(a3b_weights(ty, NO, NO_IN, rng));
+        if (!i8) {
+            hq.insert(hq.end(), hz.begin(), hz.end());
+            l.wcat = upload(hq);
+        }
         K::DecRecArgs& a = l.rec;
         a.state = upload(randn((size_t) S * HV * S + (size_t) C * 3, 0.1f, rng));
         a.conv_w = upload(randn((size_t) C * 4, 0.5f, rng));
@@ -178,25 +197,29 @@ static int a3b_bench() {
     }
     auto margs = [&](const L3& l, int T, int ord) {
         K::MidChainArgs a;
-        a.T = T; a.xq = xq; a.wq = l.wq; a.wz = l.wz; a.wo = l.wo; a.type_q = a.type_z = a.type_o = 14;
+        a.T = T; a.xq = xq; a.wq = l.wq; a.wz = l.wz; a.wo = l.wo; a.type_q = a.type_z = a.type_o = ty;
         a.rec = l.rec; a.bo = bo; a.ord = ord;
-        a.out = K::mid_chain_out_exact(14, l.wo, ZV, N);
+        a.out = K::mid_chain_out_exact(ty, l.wo, ZV, N);
         return a;
     };
     if (!K::mid_chain_supported(margs(ls[0], 1, 0))) { std::printf("a3b bench: the mid chain does not take this shape\n"); return 1; }
-    const double pair_mb = (double) (NQ + NZ) * NB * 210 / 1e6;
-    std::printf("Qwen4-35B-A3B mid chain (Q6_K pair %.2f MB a layer, out in the chain: %s), cold: %d distinct layers, plain launches in a graph, %d reps\n",
-                pair_mb, margs(ls[0], 1, 0).out ? "yes" : "no", NL, reps);
+    if (i8 && !margs(ls[0], 1, 0).out) { std::printf("A3B INT8 output projection missing from the chain\n"); return 1; }
+    const double pair_mb = (double) (NQ + NZ) * (i8 ? N + sizeof(float) : NB * 210) / 1e6;
+    std::printf("Qwen4-35B-A3B mid chain (%s pair %.2f MB a layer, out in the chain: %s), cold: %d distinct layers, plain launches in a graph, %d reps\n",
+                i8 ? "INT8" : "Q6_K", pair_mb, margs(ls[0], 1, 0).out ? "yes" : "no", NL, reps);
     cudaStream_t s;
     CK(cudaStreamCreateWithFlags(&s, cudaStreamNonBlocking));
     cudaEvent_t e0, e1;
     CK(cudaEventCreate(&e0)); CK(cudaEventCreate(&e1));
     enum { kChain, kPair, kOldPair, kDense, kModes };
-    const char* names[] = {"mid_chain (pair + recurrence)", "mid_chain pair only", "dense_tc_pair (today's pair kernel)", "dense_tc, same bytes as one projection"};
+    const char* names[] = {
+        i8 ? "mid_chain (pair + recurrence + out)" : "mid_chain (pair + recurrence)",
+        "mid_chain pair only", "dense_tc_pair", "dense_tc, same bytes as one projection"};
     std::printf("  T   %-40s us/layer   GB/s of the pair's bytes\n", "");
-    const bool dense_ok = K::dense_tc_supported(14, N, NQ + NZ, ls[0].wcat);
-    for (const int T : {1, 3, 8}) {
-        for (int m = 0; m < kModes; ++m) {
+    const bool dense_ok = !i8 && K::dense_tc_supported(14, N, NQ + NZ, ls[0].wcat);
+    for (int T = 1; T <= TM; ++T) {
+        if (!i8 && T != 1 && T != 3 && T != 8) continue;
+        for (int m = 0; m < (i8 ? kDense : kModes); ++m) {
             if (m == kDense && !dense_ok) { std::printf("  %d   %-40s (dense_tc does not take this shape)\n", T, names[m]); continue; }
             cudaGraph_t g; cudaGraphExec_t ge;
             CK(cudaStreamBeginCapture(s, cudaStreamCaptureModeGlobal));
@@ -207,7 +230,7 @@ static int a3b_bench() {
                     a.pair_only = m == kPair;
                     K::mid_chain(a, s);
                 } else if (m == kOldPair) {
-                    K::dense_tc_pair(14, ls[i].wq, qkv, NQ, 14, ls[i].wz, z, NZ, xq, N, T, s);
+                    K::dense_tc_pair(ty, ls[i].wq, qkv, NQ, ty, ls[i].wz, z, NZ, xq, N, T, s);
                 } else {
                     K::dense_tc(14, ls[i].wcat, xq, ycat, N, NQ + NZ, T, s);
                 }
@@ -226,6 +249,10 @@ static int a3b_bench() {
             std::printf("  %d   %-40s %8.2f   %7.1f\n", T, names[m], us, pair_mb * 1e3 / us);
             CK(cudaGraphExecDestroy(ge)); CK(cudaGraphDestroy(g));
         }
+    }
+    if (i8) {
+        CK(cudaEventDestroy(e0)); CK(cudaEventDestroy(e1)); CK(cudaStreamDestroy(s));
+        return 0;
     }
     // the phase times of the stamping instance: us from the first CTA's pass of the wait; median over the layers
     int dev = 0, sms = 0;
@@ -274,19 +301,6 @@ static int a3b_bench() {
     const cudaError_t e = cudaDeviceSynchronize();
     std::printf("a3b bench: %s\n", cudaGetErrorString(e));
     return e == cudaSuccess ? 0 : 1;
-}
-
-// A dense INT8 matrix stores the codes of all rows first, then one FP32 scale per row.
-static std::vector<uint8_t> a3b_weights(int type, int rows, int cols, std::mt19937& rng) {
-    if (type != K::kNativeI8Row) return rand_type_host(type, (size_t) rows * (cols / 256), rng);
-    const size_t codes = (size_t) rows * cols;
-    std::vector<uint8_t> w(codes + rows * sizeof(float));
-    for (size_t i = 0; i < codes; ++i) w[i] = (uint8_t) (rng() & 0xff);
-    for (int r = 0; r < rows; ++r) {
-        const float scale = (float) (1 + rng() % 256) / 65536.0f;
-        std::memcpy(w.data() + codes + r * sizeof(float), &scale, sizeof(float));
-    }
-    return w;
 }
 
 // --a3b-parity: the mid chain at Qwen4-35B-A3B's widths against the kernels it replaces (dense_tc_pair, dec_gdn_rec, and the
@@ -444,7 +458,9 @@ static int a3b_parity() {
 int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     for (int i = 1; i < argc; ++i)
-        if (std::strcmp(argv[i], "--a3b-bench") == 0) return a3b_bench();
+        if (std::strcmp(argv[i], "--a3b-bench") == 0) return a3b_bench(false);
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--a3b-i8-bench") == 0) return a3b_bench(true);
     for (int i = 1; i < argc; ++i)
         if (std::strcmp(argv[i], "--a3b-parity") == 0) return a3b_parity();
     const int iters = argc > 1 ? std::atoi(argv[1]) : 20;
