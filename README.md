@@ -8,6 +8,8 @@
 
 **Korean conversation on one RTX 5070 Ti (16 GB)** · Use [384K Chat](docs/qwen4-5070ti.md#korean-chat-on-one-card) for Qwen4-35B-A3B NVFP4. It keeps the 393,216-token limit and low reasoning, adapts GPU expert placement and expands the Korean draft vocabulary. See the [QuantumAI checks](docs/qwen4-korean-replay.md#operating-decision) for accuracy, replay and delivery rates. The [fixed 384K preset](docs/qwen4-5070ti.md#long-documents-on-one-card) remains available.
 
+For Korean writing, [384K Prose](docs/qwen4-korean-prose.md) reduces stray Latin words. Check the 640 MiB startup budget before using it.
+
 **Project status · Early development.** Hexa is a fork of [Basalt](https://github.com/jesdga95/basalt), which builds on [Strata](https://github.com/Niko1221/Strata). The name comes from the hexagonal columns found in cooling basalt. The native executable is still called `basalt` and model files keep their `.basalt` extension. Build from this repository to get Hexa's changes.
 
 ## Start with the API

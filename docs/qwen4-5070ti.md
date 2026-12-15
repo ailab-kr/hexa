@@ -1,11 +1,11 @@
 # Qwen4-35B-A3B on one or two RTX 5070 Ti cards
 
-These optional configurations target the NVFP4 pack. Serial, general and both
+These optional configurations target the NVFP4 pack. Serial, general and all three
 384K presets use one slot. The others use four. All use INT8 KV and low
-reasoning. Both 384K presets allow 393,216 tokens, general allows 12,288
+reasoning. All 384K presets allow 393,216 tokens, general allows 12,288
 and the others allow 8,192. Serial mixed, general, short and fixed 384K use
 a [multilingual ranking](configuration/qwen4-35b-serial-mixed.prof).
-384K Chat uses a [Korean chat ranking](configuration/qwen4-35b-ko.prof).
+384K Chat and 384K Prose use a [Korean chat ranking](configuration/qwen4-35b-ko.prof).
 The remaining presets use a [code ranking](configuration/qwen4-35b-code.prof).
 Keep the rankings under
 `docs/configuration/` in the working directory. Copy the chosen JSON next to
@@ -19,6 +19,7 @@ Keep the rankings under
 | One card, longer outputs | [General](#general-generation-on-a-cpu-with-spare-cores) | One slot with 16 CPU expert workers |
 | One card, short independent requests | [Short](#short-independent-requests) | One slot, skip parking conversations under 256 tokens |
 | One card, Korean conversation | [384K Chat](#korean-chat-on-one-card) | One slot, adaptive experts and Korean draft vocabulary |
+| One card, Korean writing | [384K Prose](qwen4-korean-prose.md) | Reduce Latin word intrusions with 640 MiB startup headroom |
 | One card, long documents | [384K](#long-documents-on-one-card) | Fixed ranking and a 16,384-token prompt chunk limit |
 | One card, independent tasks | [Batch](#optional-batch-preset-for-four-independent-requests) | Optimized for four concurrent requests with no conversation reuse |
 | Two cards, try first | [2x peer](configuration/qwen4-35b-5070ti-2x-peer.json) | GPU 0 runs all layers and DFlash2. GPU 1 computes additional experts and can help with long prompt reads |

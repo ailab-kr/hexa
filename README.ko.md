@@ -8,6 +8,8 @@
 
 **RTX 5070 Ti 16GB 한 장에서 한국어 대화를 할 때** Qwen4-35B-A3B NVFP4의 [384K Chat 프리셋](docs/qwen4-5070ti.md#korean-chat-on-one-card)을 권장합니다. 문맥 한도 393,216토큰과 저강도 추론을 유지하면서 자주 쓰는 전문가를 GPU에 배치하고 한국어 초안 어휘를 확장합니다. [QuantumAI 검증 결과](docs/qwen4-korean-replay.md#operating-decision)에서 정확도, 장문 재현성, 본문 전달 속도를 확인할 수 있습니다. [기존 고정 배치 프리셋](docs/qwen4-5070ti.md#long-documents-on-one-card)도 계속 사용할 수 있습니다.
 
+한국어 글쓰기에서 외국어 단어가 섞인다면 [384K Prose 프리셋](docs/qwen4-korean-prose.md)을 사용해 보세요. 시작 시 GPU 메모리 여유분이 640MiB 이상인지 먼저 확인하세요.
+
 **현재 개발 초기 단계입니다.** [Strata](https://github.com/Niko1221/Strata)에서 출발한 [Basalt](https://github.com/jesdga95/basalt)를 포크했습니다. 이름은 현무암질 용암이 식으면서 생기는 육각형 주상절리에서 따왔습니다. 호환성을 위해 실행 파일 이름은 `basalt`, 모델 파일 확장자는 `.basalt`로 유지합니다. Hexa의 변경 사항을 사용하려면 이 저장소의 소스를 빌드하세요.
 
 ## GPU 없이 API부터 확인하기

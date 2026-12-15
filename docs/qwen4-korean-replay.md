@@ -16,6 +16,9 @@ The ranking contains only expert coordinates and ranks. The draft vocabulary
 contains 47,039 sorted little-endian int32 token IDs. It adds Hangul syllable
 tokens to the pack's first tier. Use it only with this model and tokenizer.
 
+For Korean writing, see the [384K Prose comparison](qwen4-korean-prose.md)
+with a fixed startup budget and a separate check for stray Latin words.
+
 ### Validation in QuantumAI
 
 The [per-turn data](qwen4-384k-chat.tsv) compare the fixed preset (Old)

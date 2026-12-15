@@ -151,6 +151,23 @@ class Profiles(unittest.TestCase):
         self.assertEqual(hashlib.sha256(vocab).hexdigest(),
                          "dc2d85d9ea25339abad15810d1992e5bc6dd6c2948eba5b53fef8071d5d69f9b")
 
+    def test_5070ti_korean_prose(self):
+        directory = ROOT / "docs/configuration"
+        chat = directory / "qwen4-35b-5070ti-384k-chat.json"
+        prose = directory / "qwen4-35b-5070ti-384k-prose.json"
+        expected = json.loads(chat.read_text(encoding="utf-8"))
+        expected["models"][0]["script-filter"] = "auto-ko"
+        expected["engine"]["conversation-cache-min-tokens"] = 8192
+        expected["engine"]["exp"] += ",kv_replay_mib=640"
+        expected["engine"]["vram-reserve-mib"] = 416
+        self.assertEqual(json.loads(prose.read_text(encoding="utf-8")), expected)
+        (args, _, words, _), = model_settings(build_parser(), ["--config", str(prose)])
+        self.assertEqual(args.reasoning_effort, "low")
+        self.assertEqual(words[words.index("--script-filter") + 1], "auto-ko")
+        self.assertEqual(words[words.index("--conversation-cache-min-tokens") + 1], "8192")
+        self.assertEqual(words[words.index("--max-context") + 1], "393216")
+        self.assertIn("--reproducible", words)
+
     def test_general_serial(self):
         path = ROOT / "docs/configuration/qwen4-35b-5070ti-general.json"
         (args, _, words, _), = model_settings(build_parser(), ["--config", str(path)])
