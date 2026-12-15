@@ -24,7 +24,7 @@ def _blocks(lines):
             if (not 0 <= accepted < width or other not in (0, 1)
                     or any(v < 0 or not math.isfinite(v) for v in times) or not math.isfinite(sum(times))):
                 raise ValueError("invalid draft window")
-            block.append((width, accepted, other, sum(times)))
+            block.append((width, accepted, other, *times))
     if block is not None:
         yield block
 
@@ -39,6 +39,10 @@ def _stats(counts):
                 acceptance=counts["accepted"] / offered if offered else None,
                 tokens_per_window=counts["emitted"] / windows if windows else None,
                 mean_window_ms=counts["ms"] / windows if windows else None,
+                mean_pre_verify_ms=counts["pre_ms"] / windows if windows else None,
+                mean_verify_ms=counts["verify_ms"] / windows if windows else None,
+                mean_post_verify_ms=counts["post_ms"] / windows if windows else None,
+                verify_time_fraction=counts["verify_ms"] / counts["ms"] if counts["ms"] else None,
                 lookup_or_grammar_windows=counts["other"],
                 prefix=dict(eligible_windows=eligible, no_offer_windows=counts["no_offer"],
                             first_rejected_windows=counts["rejected"],
@@ -74,7 +78,8 @@ def draft_phases(rows, lines):
         if "decode_window_tokens" in t and (type(t["decode_window_tokens"]) is not int or t["decode_window_tokens"] != n):
             raise ValueError("decode window token count mismatch")
         pos = drafts = hits = 0
-        for j, (width, a, other, ms) in enumerate(block):
+        for j, (width, a, other, pre, verify, post) in enumerate(block):
+            ms = pre + verify + post
             if j == 0:
                 # All first-window rows except the last are forced prompt rows.
                 if a != width - 1:
@@ -90,7 +95,8 @@ def draft_phases(rows, lines):
             else:
                 name = "boundary"
             for bucket in (totals[name], totals["all"]):
-                bucket.update(windows=1, emitted=end - pos, offered=width - 1, accepted=a, ms=ms, other=other)
+                bucket.update(windows=1, emitted=end - pos, offered=width - 1, accepted=a, ms=ms, other=other,
+                              pre_ms=pre, verify_ms=verify, post_ms=post)
                 # Only compare ordinary decoding windows entirely inside one phase.
                 if j and name in ("reasoning", "answer"):
                     bucket.update(eligible=1, eligible_ms=ms, no_offer=width == 1,

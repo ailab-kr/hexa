@@ -349,6 +349,15 @@ their combined share of eligible windows and logged window time. The accepted co
 are cumulative. A null fraction means its denominator was zero. The log cannot tell
 whether an unverified candidate would have matched.
 
+Each phase also reports `mean_pre_verify_ms`, `mean_verify_ms` and
+`mean_post_verify_ms` over the same windows as `mean_window_ms`, including
+the initial window in its assigned phase. For serial decoding these are elapsed
+host times before, during and after the verification call up to the log record.
+The call can include GPU waits and host work. Use a GPU profiler to time individual
+kernels. `verify_time_fraction` divides total verification time by total logged
+window time across requests and is null for zero elapsed time. Keep unprofiled
+end-to-end measurements separate when comparing throughput.
+
 For the first two draft positions, `two_token_acceptance_fraction` counts windows
 with at least two accepted proposals over all eligible windows. The more selective
 `second_acceptance_when_checked` uses only windows that accepted the first proposal

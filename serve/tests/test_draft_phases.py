@@ -36,6 +36,23 @@ C 5 5 7 100
         self.assertIsNone(m["terminal"]["prefix"]["single_token_fraction"])
         self.assertIsNone(m["boundary"]["prefix"]["single_token_time_fraction"])
 
+    def test_verification_share_weights_time_across_requests(self):
+        log = "R\nW 1 0 0 1 2 3\nW 1 0 0 2 6 2\nR\nW 1 0 0 0 1 0"
+        rows = [self.row(0, predicted_n=n, decode_windows=n, draft_n=0, draft_n_accepted=0)
+                for n in (2, 1)]
+        m = draft_phases(rows, log.splitlines())
+        self.assertEqual(m["all"]["mean_pre_verify_ms"], 1)
+        self.assertEqual(m["all"]["mean_verify_ms"], 3)
+        self.assertEqual(m["all"]["mean_post_verify_ms"], 5 / 3)
+        self.assertEqual(m["all"]["verify_time_fraction"], 9 / 17)
+        self.assertEqual(m["terminal"]["verify_time_fraction"], 7 / 11)
+        self.assertEqual(m["answer"]["mean_verify_ms"], 2)
+        self.assertIsNone(m["boundary"]["mean_verify_ms"])
+        self.assertIsNone(m["boundary"]["verify_time_fraction"])
+        zero = draft_phases(rows[1:], ["R", "W 1 0 0 0 0 0"])["all"]
+        self.assertEqual(zero["mean_verify_ms"], 0)
+        self.assertIsNone(zero["verify_time_fraction"])
+
     def test_single_token_causes_and_time_share(self):
         log = """R
 W 1 0 0 0 0 8
