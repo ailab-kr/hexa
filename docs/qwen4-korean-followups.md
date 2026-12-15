@@ -229,3 +229,64 @@ set `"reasoning-budget-tokens": 96` in the model entry. This affects
 other requests on that instance, so keep the general Prose defaults
 for mixed use. The [copy measurements](qwen4-head-transcription.tsv)
 use TA for default, TB for 96 and TC for 32.
+
+## Long inputs on consecutive requests
+
+For the same 390K journal we varied the last question. A asked for
+a welcome letter and B requested a guide. We sent A A B B and B B A A
+on two fresh local app relays using the 20-worker build.
+
+| Request | Reused tokens | Wall time, seconds | Delivered tokens/s |
+| --- | ---: | ---: | ---: |
+| First | 0 | 29.87–30.38 | 13.1–18.9 |
+| Exact consecutive repeat | 390,115–390,117 | 3.53–3.67 | 133.6–147.0 |
+| Changed last question | 0 | 28.76–29.23 | 14.3–15.7 |
+
+All eight responses returned the three numbers correctly. For each
+question the two replies from immediate repeats matched one another.
+They differed from that question's first reply on a fresh server.
+In the [reuse table](qwen4-head-reuse.tsv), equality is against the
+first request for that question on its fresh server. The speedup on
+identical requests does not predict the cost of a follow-up question.
+
+## Isolating automatic context changes
+
+We replayed the nine requests for IDs 180, 144, 156, 0–4 and 97 from
+the local app traces on the current 20-worker build. The first was a
+warm-up. We varied only the date and the environment path included in
+the model input. Four fresh starts used the archived values, a changed
+path, a changed date, then both changes. We repeated in reverse order.
+One interrupted process was excluded and its condition was restarted.
+
+Changing the path alone or the date alone changed the text of all six
+open-ended replies. Each of the 36 requests matched its own repetition
+in text, generated count and proposed and accepted draft counts. Text
+differences do not establish a quality loss. The [metadata table](qwen4-head-metadata.tsv)
+uses ZA for archived, ZP for path only, ZD for date only and ZC for
+both. It omits the actual paths, dates and model inputs.
+
+## Optional limit on short Korean turns
+
+After the original question replay, we repeated the same 100 tasks on
+two more fresh starts with 20 workers. We added only the existing
+[short Korean option](qwen4-short-ko.md), setting
+`short-ko-budget-tokens` to 96 in the model entry. The copy-specific
+budget was off. Sixteen of the 20 chats were eligible.
+
+| Two starts each | Generation | Delivery | Median first text ms | Mean wall s | Reasoning share |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Default, 20 workers | 253.76 | 144.67 | 515 | 2.70 | 39.3% |
+| Short Korean, 96 | 249.94 | 164.69 | 422 | 2.33 | 29.1% |
+
+The two additional starts reached 249.45 and 250.43 generated tokens/s.
+The pooled rate was below 250. Delivery rose 13.8%, while total visible
+length fell from 15,648 to 15,346 tokens. Eight of 40 reached both
+250 generated and 150 delivered tokens/s, up from two.
+
+All 100 outputs and counts matched between the additional starts.
+All 79 controls and the story matched the default run. The cold lookup
+passed twice. Sixteen of 20 chat replies changed from default. Two
+contained five Han characters in total. Open answers did not receive
+independent quality scores. The [turn comparison](qwen4-head-short.tsv)
+uses HC for default and SC for the short Korean option. This was a
+sequential follow-up, without alternating conditions.
