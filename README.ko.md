@@ -82,6 +82,8 @@ Python 실행 결과를 묻는 작업에는 [Qwen4 코드 전용 설정](docs/mo
 
 ## 로드맵
 
+[한국어 대화 실험과 요청별 측정값](docs/qwen4-korean-replay.md) · RTX 5070 Ti 한 장(300W)에서 전문가 배치를 바꾸자 완료 답변의 본문 전달 속도는 초당 113.55토큰에서 128.91토큰으로 높아졌습니다. 실패 시간까지 포함하면 107.08과 107.38로 차이가 작아 기본 설정을 유지했습니다.
+
 **현재 집중하는 일은 1단계 채점 검증입니다.** RTX 5070 Ti 16GB 한 장에서 Qwen4-35B-A3B NVFP4의 한국어 일반 대화를 우선 평가합니다. [본문 전달 속도 측정](docs/evaluation.md#measure-visible-output-and-draft-acceptance)과 [누적 사용량 기반 전문가 순위 저장](docs/fast-replay.md#choose-how-to-rank-experts-during-calibration)은 지금 실험할 수 있습니다. 언어와 작업에 따른 자동 선택은 앞으로 연구할 기능입니다.
 
 | 단계 | 개발 과제 | 다음 단계로 넘어가는 기준 |

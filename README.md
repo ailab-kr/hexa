@@ -82,6 +82,8 @@ For Python output questions, try the [Qwen4 coding preset](docs/models/qwen4-35b
 
 ## Roadmap
 
+[Korean chat experiment and per-turn data](docs/qwen4-korean-replay.md) · On one 300 W RTX 5070 Ti, changing expert placement raised completed answer delivery from 113.55 to 128.91 tokens/s. Including failed turns, the rates were 107.08 and 107.38. We kept the existing defaults.
+
 **Current focus · Stage 1.** We are validating how we score Korean conversation on Qwen4-35B-A3B NVFP4 with one RTX 5070 Ti (16 GB). The [visible output measurements](docs/evaluation.md#measure-visible-output-and-draft-acceptance) and [usage-based expert ranking](docs/fast-replay.md#choose-how-to-rank-experts-during-calibration) are available for experiments. Automatic selection by language and task is a research goal.
 
 | Stage | Work | How we decide to advance |
