@@ -106,7 +106,7 @@ Command line `--name`; the Where column says which config block takes it.
 | `reasoning-budget-tokens` | entry | integer | `0` | Thinking budget for requests that name none. A request's own value wins. |
 | `short-ko-budget-tokens` | entry | integer | `0` | Optional reasoning cap for short, single-sentence Hangul chat with low effort. Explicit request budgets take precedence. See [scope and limits](sampling.md#short-korean-chat). |
 | `thinking-loop-tokens` | entry | integer | `256` | End thinking when one token repeats this many times in a row; `0` turns it off. |
-| `answer-loop-tokens` | entry | integer | `0` | Limit consecutive copies of a single answer token containing a letter. Returns an incomplete reply. Disabled by default. |
+| `answer-loop-tokens` | entry | integer | `0` | Limit consecutive copies of a token or token pair in an answer. Each token must contain a letter. Returns an incomplete reply. Disabled by default. |
 | `thinking-max-codeblocks` | entry | integer | `0` | End thinking once it completes this many fenced code blocks (` ``` `); `0` turns it off (e.g. `6` to `8`). |
 | `answer-room` | entry | `auto` or integer | `auto` | Output tokens kept for closing the thinking and the answer: `auto`, or a fixed number (`0`: none). See [sampling](sampling.md#thinking). |
 | `config` | command line | path | none | The config file. Command line only. |

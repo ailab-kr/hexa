@@ -161,15 +161,17 @@ generated token.
 
 ## Repeated text in chat answers
 
-`--answer-loop-tokens 64` limits a visible answer to 64 consecutive emissions of the same token containing
-a letter. The model entry key is `answer-loop-tokens`. The default is `0` (disabled). The limit leaves the
+`--answer-loop-tokens 64` cuts off a visible answer after 64 consecutive copies of one token
+or 64 consecutive copies of an alternating pair (128 tokens). Each token must contain a letter.
+This covers words such as Korean ` 편히` when the tokenizer splits them into ` 편` and `히`.
+The model entry key is `answer-loop-tokens`. The default is `0` (disabled). The limit leaves the
 partial answer visible and ends the turn. Chat Completions returns `finish_reason: length`. Responses
 returns `status: incomplete` with the Hexa-specific `incomplete_details.reason` value `repetition_limit`.
 A client that only accepts standard reason codes may reject the partial response.
 
 The check counts complete content tokens that pass through the parser unchanged. It skips reasoning,
 parsed tool arguments and answers constrained by an active JSON or grammar rule. A matched stop string
-takes precedence. Raw completions are unaffected. Repeated phrases spanning several tokens can escape
+takes precedence. Raw completions are unaffected. Repeated phrases spanning three or more tokens can escape
 this check. Leave the limit off for tasks that intentionally repeat text, including code and test data.
 Report a cutoff as an incomplete answer when benchmarking and include the time spent on it.
 

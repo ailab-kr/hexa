@@ -1,4 +1,4 @@
-"""Opt-in limits on consecutive copies of a single visible token."""
+"""Opt-in limits on repeated one- and two-token text."""
 from serve.tests.test_responses import CALL, TOOLS, Server
 
 
@@ -44,6 +44,33 @@ class AnswerLoop(Server):
         self.svc.answer_loop_tokens = 20
         code, result = self.post(self.request)
         self.assertEqual(result["status"], "completed")
+
+
+class AlternatingLoop(Server):
+    script = "ababababab\n</think>\n\nxyxy!xyxyxzzzababababab"
+    request = {"model": "basalt", "input": "hi", "store": False}
+
+    def test_pair_needs_complete_copies_and_resets_on_interruptions(self):
+        self.svc.answer_loop_tokens = 4
+        expected = "xyxy!xyxyxzzzabababab"
+        code, result = self.post(self.request)
+        self.assertEqual((code, result["status"]), (200, "incomplete"))
+        self.assertEqual(result["incomplete_details"], {"reason": "repetition_limit"})
+        self.assertEqual(result["output"][-1]["content"][0]["text"], expected)
+        code, events = self.post(dict(self.request, stream=True))
+        self.assertEqual((code, events[-1]["type"]), (200, "response.incomplete"))
+        text = "".join(e["delta"] for e in events if e["type"] == "response.output_text.delta")
+        self.assertEqual(text, expected)
+        self.assertEqual(events[-1]["response"]["usage"], result["usage"])
+
+    def test_pair_stop_precedence_and_disabled_limit(self):
+        request = {"model": "basalt", "messages": [{"role": "user", "content": "hi"}]}
+        for limit, stop, finish in [(0, None, "stop"), (6, None, "stop"),
+                                    (4, None, "length"), (4, "abababab", "stop")]:
+            self.svc.answer_loop_tokens = limit
+            code, result = self.post(dict(request, stop=stop), path="/v1/chat/completions")
+            self.assertEqual(code, 200)
+            self.assertEqual(result["choices"][0]["finish_reason"], finish)
 
 
 class OtherFields(Server):

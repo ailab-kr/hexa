@@ -223,6 +223,7 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceCore
         has_grammar = isinstance((sampling or {}).get(GRAMMAR_KEY), dict)
         answer_limit = self.answer_loop_tokens if not isinstance(spec, dict) or spec.get("kind") in ("tools", "text") else 0
         answer_id, answer_run, answer_cut = None, 0, False
+        answer_prev, alternating = None, 0
         one_call = self.dialect.forced_call_ends_reply and bool(force) and force.rstrip().endswith(">")     # a named choice: the reply is that one call
         opening = []                                    # without thinking the prompt ends with the forced opening:
         forced_now = bool(force and not thinking)
@@ -526,13 +527,21 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceCore
                                             and len(evs) == 1 and evs[0].kind == "content" and evs[0].text == piece
                                             and any(c.isalpha() for c in piece)):
                                         answer_run = answer_run + 1 if t == answer_id else 1
-                                        answer_id = t
-                                        if answer_run >= answer_limit:
+                                        # A word may alternate between two IDs. Count complete copies
+                                        # of the pair, including its first two tokens, in constant space.
+                                        if answer_id is None or t == answer_id:
+                                            alternating = 1
+                                        else:
+                                            alternating = alternating + 1 if t == answer_prev else 2
+                                        answer_prev, answer_id = answer_id, t
+                                        if answer_run >= answer_limit or alternating >= 2 * answer_limit:
+                                            answer_run = max(answer_run, alternating)
                                             answer_cut = True
-                                            print(f"[server] answer cut off after {answer_run} copies of one token", flush=True)
+                                            print(f"[server] answer cut off after {answer_run} repeating tokens", flush=True)
                                             break
                                     else:
-                                        answer_run = 0
+                                        answer_prev = answer_id = None
+                                        alternating = answer_run = 0
                                 think_stagnated = ""
                                 if parser.state != "reasoning":
                                     if think_fences or think_fence_carry:
