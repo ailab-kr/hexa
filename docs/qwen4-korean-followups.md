@@ -290,3 +290,51 @@ contained five Han characters in total. Open answers did not receive
 independent quality scores. The [turn comparison](qwen4-head-short.tsv)
 uses HC for default and SC for the short Korean option. This was a
 sequential follow-up, without alternating conditions.
+
+## Can a repeated long request reproduce its first answer?
+
+We sent the **same** 390,121-token request three times per fresh process.
+It asked for three numbers and a five-paragraph welcome letter. The local
+Responses relay, seed 97, temperature zero, one slot, 20 workers and
+393,216-token ceiling stayed fixed. We checked the serialized request
+hashes and the actual answer strings. Generation totals include reasoning.
+
+| Trial | Fresh starts | Prompt tokens reused in order | Generated tokens in order | Distinct texts per start |
+| --- | ---: | --- | --- | ---: |
+| FN, prompt-cache 0 | 2 | 0 / 0 / 0 | 562 / 543 / 543 | 2 |
+| FW, prompt-cache 2 | 2 | 0 / 390,117 / 390,120 | 627 / 573 / 472 | 3 |
+| FP, previous CUDA, prompt-cache 2 | 1 | 0 / 390,117 / 390,120 | 627 / 573 / 472 | 3 |
+| FK, prompt-cache 0 and full KV pool | 2 | 0 / 0 / 0 | 471 / 471 / 471 | 1 |
+
+FN and FW ran in FN, FW, FW, FN order. Within each condition the two
+starts matched at each request position in text, reasoning count,
+generation count and draft statistics. The previous build FP also
+matched FW at **all three positions**. The changes between successive
+requests were already present before the CUDA screening change.
+
+With prompt reuse off, the first FN reply diverged from the second at
+visible token index 19 (zero based). Both starts reduced the expert
+cache from 4,121 to 4,102 slots during the first generation as the KV
+allocation grew by 32 MiB. The next two requests kept 4,102 slots.
+Disabling prompt reuse alone did not restore identical text.
+
+For FK we added only `kv-pool full` to FN, keeping the fixed 640 MiB
+replay budget. The server reserved 4.43 GiB for KV at startup. During
+the same 32 MiB growth, the expert cache stayed at 4,198 slots.
+The six replies matched in text, generation count (471), reasoning
+count (53) and draft counts (187 of 378 accepted). The answer differed
+from FN and FW. All 21 requests returned the three correct numbers
+and five paragraphs. Full rereads under FK took 28.74–29.15 seconds
+end to end, delivering 14.41 visible tokens/s overall.
+
+This single input supports a diagnostic comparison. We did not isolate
+expert placement from other effects of changing the pool. We did not
+test prefix reuse with the full pool or adopt either setting by default.
+A regression test should compare matching request positions across
+builds and separately check repeats within one process.
+
+In the [request data](qwen4-head-cold.tsv), `same_answer` and
+`same_counts` refer to the first request of that start. `same_restart`
+compares against the same position on the first start in that condition
+(FP compares against FW). A first start matches itself. A value of -1
+in `first_difference` means the visible tokens all matched.
