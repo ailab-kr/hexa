@@ -701,6 +701,12 @@ that result and fixed the accounting in e1e34a4f.
 
 ### Long documents on one card
 
+This is the recommended starting point for Korean conversation with long
+documents on a 16 GB RTX 5070 Ti. Keep the mixed ranking, low reasoning and
+one slot. The preset uses a fixed expert ranking with eight CPU workers and
+a 512 MiB VRAM reserve. The [application trials](qwen4-korean-replay.md#operating-decision)
+tested adaptive alternatives. Their rates do not describe this preset.
+
 Use the [384K preset](configuration/qwen4-35b-5070ti-384k.json) for one
 request at a time. Copy it next to the pack and start from the repository root.
 

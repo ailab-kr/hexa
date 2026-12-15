@@ -102,6 +102,25 @@ class Profiles(unittest.TestCase):
                 self.assertEqual(words[words.index("--expert-profile") + 1],
                                  "docs/configuration/qwen4-35b-code.prof")
 
+    def test_5070ti_long_context_baseline(self):
+        path = ROOT / "docs/configuration/qwen4-35b-5070ti-384k.json"
+        (args, _, words, _), = model_settings(build_parser(), ["--config", str(path)])
+        self.assertEqual((args.gpu, args.max_running, args.reasoning_effort), ("0", 1, "low"))
+        self.assertIsNone(args.reasoning_budget_tokens)
+        self.assertEqual(args.answer_loop_tokens, 0)
+        self.assertIn("--reproducible", words)
+        self.assertIn("--diag-tier-frozen", words)
+        self.assertNotIn("--exp", words)
+        for flag, value in {
+            "--kv": "int8", "--max-context": "393216", "--drafter": "dflash2",
+            "--expert-profile": "docs/configuration/qwen4-35b-serial-mixed.prof",
+            "--adapt-swaps": "0", "--peer-adapt-swaps": "0",
+            "--expert-cache": "6694", "--pool-workers": "8", "--vram-reserve-mib": "512",
+        }.items():
+            self.assertEqual(words[words.index(flag) + 1], value, flag)
+        profile = ROOT / words[words.index("--expert-profile") + 1]
+        self.assertEqual(read_profile(profile.read_bytes())[0], (40, 256))
+
     def test_general_serial(self):
         path = ROOT / "docs/configuration/qwen4-35b-5070ti-general.json"
         (args, _, words, _), = model_settings(build_parser(), ["--config", str(path)])

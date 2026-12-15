@@ -5,6 +5,49 @@ expert ranking, completed replies arrived faster but four failed turns consumed
 117.5 seconds. Across 200 chat attempts per ranking the difference in delivered
 tokens per second was only +0.28%.
 
+## Operating decision
+
+Use the [384K configuration](configuration/qwen4-35b-5070ti-384k.json)
+for Korean conversation and long documents on one 16 GB RTX 5070 Ti.
+[Launch instructions](qwen4-5070ti.md#long-documents-on-one-card) include
+the required ranking file. Keep 393,216 tokens, INT8 KV, one request,
+DFlash2, low reasoning and the mixed ranking with adaptive swaps disabled.
+Leave the optional loop cutoff and experimental memory pin off by default.
+
+This is a conservative deployment choice. The trials below studied candidate
+settings with adaptive swaps, a Korean draft vocabulary, 12 workers and a
+480 MiB reserve. The shipped preset uses eight workers and a 512 MiB reserve.
+**Do not attribute these measured rates to the shipped preset.**
+
+A [separate diagnostic](qwen4-korean-controls.tsv) used 36 chats, 60 exact tasks, four replacement
+items with corrected Korean particles and 15 mixed-language controls.
+It used ranking B, 640 MiB pinned headroom, a chat-specific instruction
+and the 64-token loop limit. The same GPU was limited to 300 W.
+Rates are tokens per second. The adjusted column includes all 36 turn times.
+
+| Reasoning | Chats complete | Generation | Delivery | Adjusted | Exact, original | Exact, corrected | Mixed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Low | 36 | 217.88 | 143.64 | 143.64 | 58/60 | 60/60 | 14/15 |
+| Low, capped at 32 tokens | 36 | 209.06 | 169.11 | 169.11 | 51/60 | 53/60 | 14/15 |
+| Off | 34 | 210.81 | 176.19 | 126.73 | 36/60 | 37/60 | 12/15 |
+
+In the controls file, `LimitA`, `Limit32` and `LimitOff` follow the table order.
+Use IDs 100–159 for the original set. Replace 103, 144,
+150 and 156 with 160–163 in the corrected set. IDs 180–194 check intentional
+foreign terms and code. Count only single-call exact matches without tools.
+The replacements change the scoring set, so the original scores remain
+visible. One mixed control had a line break immediately after an equals sign.
+These are single runs for screening. No setting met both 250 generated and
+150 delivered tokens/s while preserving the low-effort control scores.
+
+- Keep normal multilingual text and code intact. A blanket Latin penalty
+  reduced language flags from 22 to 2 but lost three corrected exact answers.
+- Keep memory pinning for controlled replay. With 6,630 slots and 736 MiB,
+  all 73 requests matched across four starts with and without a preceding
+  392,679-token document. The same chat failed by repetition on all four.
+- Compare delivery including failed turns. Require control answers, completion
+  and replay consistency to hold before changing the recommendation.
+
 ## What the client received
 
 [Per-turn measurements](qwen4-korean-replay.tsv) cover 100 chat requests and

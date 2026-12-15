@@ -6,6 +6,8 @@
 
 **Our vision** is to deliver accurate answers sooner by adapting inference to the GPU, model, language and task. A short conversation and a difficult calculation need different amounts of reasoning. Our [six-stage roadmap](#roadmap) starts with measuring what reaches the user and checking that faster answers remain correct and reproducible.
 
+**Recommended for Korean chat and long documents on one RTX 5070 Ti (16 GB)** · Start with the [384K preset](docs/qwen4-5070ti.md#long-documents-on-one-card) for Qwen4-35B-A3B NVFP4. Keep low reasoning, INT8 KV, DFlash2 and the mixed expert ranking. [Why we kept this baseline](docs/qwen4-korean-replay.md#operating-decision) covers answer quality and the time lost to failed turns.
+
 **Project status · Early development.** Hexa is a fork of [Basalt](https://github.com/jesdga95/basalt), which builds on [Strata](https://github.com/Niko1221/Strata). The name comes from the hexagonal columns found in cooling basalt. The native executable is still called `basalt` and model files keep their `.basalt` extension. Build from this repository to get Hexa's changes.
 
 ## Start with the API
