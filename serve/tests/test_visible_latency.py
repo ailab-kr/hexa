@@ -101,3 +101,36 @@ class VisibleLatencyTests(unittest.TestCase):
         self.assertEqual(request.call_count, 192)
         self.assertEqual(data["rows"][-1]["index"], 3215)
         self.assertTrue(all(r["delta_ms"] == r["first_ms"] <= r["done_ms"] for r in data["rows"]))
+
+    @patch("tools.measure_visible_latency.fixtures", return_value=[(1, "math", "ko", "q", "ok")])
+    @patch("tools.measure_visible_latency.urlopen")
+    @patch("builtins.print")
+    def test_draft_log_read_only_this_run(self, output, request, fixtures):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "draft.log"
+            report = Path(tmp) / "result.json"
+            log.write_text("unrelated old data\n")
+            timings = dict(predicted_n=3, draft_n=1, draft_n_accepted=0)
+            completed = dict(status="completed", timings=timings, usage={"output_tokens_details": {"reasoning_tokens": 1}})
+            lines = [event("output_text.delta", delta="ok"), event("completed", response=completed)]
+
+            def append_windows(*args, **kwargs):
+                with log.open("a") as f:
+                    f.write("R temp=0 S=8\nW 1 0 0 0 1 2\nW 2 0 0 0 3 4\nW 1 0 0 0 0 1\n")
+                return nullcontext(lines)
+
+            request.side_effect = append_windows
+            argv = ["measure", "--port", "8080", "--draft-log", str(log), "--report", str(report)]
+            with patch("sys.argv", argv):
+                self.assertEqual(main(), 0)
+                data = json.loads(report.read_text())
+                self.assertEqual(data["draft_phases"]["answer"]["offered"], 1)
+                self.assertEqual(data["draft_phases"]["all"]["emitted"], 3)
+                report.unlink()
+                request.side_effect = lambda *args, **kwargs: nullcontext(lines)
+                with self.assertRaises(SystemExit):
+                    main()
+                self.assertFalse(report.exists())
+            with patch("sys.argv", argv[:-1] + [str(log)]), self.assertRaises(SystemExit):
+                main()
+            self.assertEqual(request.call_count, 2)

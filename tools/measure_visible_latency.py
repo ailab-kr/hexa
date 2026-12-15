@@ -9,6 +9,7 @@ from statistics import median
 from time import perf_counter
 from urllib.request import Request, urlopen
 
+from tools.draft_phases import draft_phases
 from tools.evaluate_exact import fixtures, request_options
 
 
@@ -93,7 +94,14 @@ def main():
                         help="record first nonempty reasoning or answer delta and available server timings per row")
     parser.add_argument("--model", default="qwen4-code", help="served model alias")
     parser.add_argument("--tokenizer", type=Path, help="matching tokenizer.json for answer throughput, implies --phases")
+    parser.add_argument("--draft-log", type=Path, help="local, serial Qwen4 server's --draft-log file, implies --phases")
     args = parser.parse_args()
+    if args.draft_log:
+        if (args.draft_log.resolve() == args.report.resolve()
+                or args.draft_log.exists() and args.report.exists() and args.draft_log.samefile(args.report)):
+            parser.error("draft log and report must be different paths")
+        offset = args.draft_log.stat().st_size if args.draft_log.exists() else 0
+        args.phases = True
     tokenizer = None
     if args.tokenizer:
         from tokenizers import Tokenizer
@@ -120,6 +128,14 @@ def main():
         result[key] = {"median": median(times), "p95": times[math.ceil(len(times) * 0.95) - 1]}
     if args.phases:
         result["serial"] = serial_metrics(rows)
+    if args.draft_log:
+        # The native server flushes the window log before sending DONE. Ignore prior requests.
+        try:
+            with args.draft_log.open("rb") as stream:
+                stream.seek(offset)
+                result["draft_phases"] = draft_phases(rows, (line.decode("ascii") for line in stream))
+        except (OSError, ValueError) as exc:
+            parser.error(f"cannot reconcile --draft-log with this run: {exc}")
     if tokenizer is not None:
         result["tokenizer_sha256"] = hashlib.sha256(data).hexdigest()
     args.report.write_text(json.dumps(dict(result, rows=rows, options=options), indent=2), encoding="utf8")

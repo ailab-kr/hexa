@@ -124,3 +124,25 @@ a regression on your workload.
 Use the [full replay check](replay.md) on the ordinary server first. Set the same model alias, context, KV format, drafter and memory reserves as the candidate. Record a baseline report. Run again with the calibrated configuration, then compare a fresh restart to the first calibrated report. Keep the number of slots in the report notes. Four clients submitting to a one-slot server queue behind one another.
 
 Collect both weighted decode speed and wall time. A change in expert placement can change token selection, answer length and correctness. Inspect every failed case. Try additional unseen inputs from your workload before adopting a profile. Recalibrate after changes to the model, available memory or hardware. Keep learned profiles local unless you have reviewed them for publication.
+
+## Measure draft acceptance during the answer
+
+Run one local Qwen4 server with draft logging enabled. Give the client the same
+file path. The client reads only records appended during this run.
+
+```sh
+python -m tools.measure_visible_latency --port 8080 --count 1 --draft-log /tmp/draft.log --report report.json
+```
+
+Use an idle server, with one engine pass per request, no tools and at most one
+initial reasoning block. Keep the log open throughout the run. The client
+checks per-request totals against server usage and rejects mismatches. The log
+has no request IDs, so unrelated traffic with identical counts can go undetected.
+
+In `draft_phases`, compare `answer` with `reasoning`. Acceptance is total
+accepted drafts divided by total offered. A phase without proposals has a null
+rate. Windows spanning the transition and final windows (which may contain
+EOS) have separate buckets. The first window counts only the generated token
+after any forced prompt rows. Mean window time sums the three native timing
+fields per window. Use visible answer tokens and end-to-end time to measure
+delivery speed. Window timing alone omits application overhead.
