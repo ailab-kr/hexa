@@ -34,6 +34,7 @@ def _stats(counts):
     offered = counts["offered"]
     eligible = counts["eligible"]
     single = counts["no_offer"] + counts["rejected"]
+    second_checked = counts["one"] - counts["second_skipped"]
     return dict(windows=windows, emitted=counts["emitted"], offered=offered, accepted=counts["accepted"],
                 acceptance=counts["accepted"] / offered if offered else None,
                 tokens_per_window=counts["emitted"] / windows if windows else None,
@@ -41,6 +42,10 @@ def _stats(counts):
                 lookup_or_grammar_windows=counts["other"],
                 prefix=dict(eligible_windows=eligible, no_offer_windows=counts["no_offer"],
                             first_rejected_windows=counts["rejected"],
+                            second_not_offered_after_first=counts["second_skipped"],
+                            second_rejected_after_first=second_checked - counts["two"],
+                            second_acceptance_when_checked=counts["two"] / second_checked if second_checked else None,
+                            two_token_acceptance_fraction=counts["two"] / eligible if eligible else None,
                             accepted_one_or_more=counts["one"], accepted_two_or_more=counts["two"],
                             accepted_three_or_more=counts["three"],
                             single_token_fraction=single / eligible if eligible else None,
@@ -90,6 +95,7 @@ def draft_phases(rows, lines):
                 if j and name in ("reasoning", "answer"):
                     bucket.update(eligible=1, eligible_ms=ms, no_offer=width == 1,
                                   rejected=width > 1 and a == 0, one=a >= 1, two=a >= 2,
+                                  second_skipped=width == 2 and a == 1,
                                   three=a >= 3, single_ms=ms if a == 0 else 0)
             pos = end
             drafts += width - 1

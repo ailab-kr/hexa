@@ -30,6 +30,9 @@ C 5 5 7 100
         self.assertEqual(m["all"]["acceptance"], 0.5)
         self.assertEqual(m["all"]["prefix"]["eligible_windows"], 2)
         self.assertEqual(m["answer"]["prefix"]["accepted_one_or_more"], 1)
+        self.assertEqual(m["answer"]["prefix"]["second_not_offered_after_first"], 1)
+        self.assertIsNone(m["answer"]["prefix"]["second_acceptance_when_checked"])
+        self.assertIsNone(m["boundary"]["prefix"]["two_token_acceptance_fraction"])
         self.assertIsNone(m["terminal"]["prefix"]["single_token_fraction"])
         self.assertIsNone(m["boundary"]["prefix"]["single_token_time_fraction"])
 
@@ -44,10 +47,32 @@ W 1 0 0 0 0 2
         row = self.row(0, draft_n=4, draft_n_accepted=3, predicted_n=8, decode_window_tokens=8)
         p = draft_phases([row], log.splitlines())["answer"]["prefix"]
         self.assertEqual(p, dict(eligible_windows=3, no_offer_windows=1, first_rejected_windows=1,
+                                 second_not_offered_after_first=0, second_rejected_after_first=0,
+                                 second_acceptance_when_checked=1, two_token_acceptance_fraction=1 / 3,
                                  accepted_one_or_more=1, accepted_two_or_more=1, accepted_three_or_more=1,
                                  single_token_fraction=2 / 3, single_token_time_fraction=0.25))
         zero = log.replace("1 0 1", "0 0 0").replace("0 3 0", "0 0 0").replace("3 5 7", "0 0 0")
         self.assertIsNone(draft_phases([row], zero.splitlines())["all"]["prefix"]["single_token_time_fraction"])
+
+    def test_second_proposal_requires_an_accepted_first(self):
+        # A wider window that fails at the first token never reaches its second proposal.
+        log = """R
+W 1 0 0 0 0 1
+W 4 0 0 0 0 1
+W 2 1 0 0 0 1
+W 3 1 0 0 0 1
+W 3 2 0 0 0 1
+W 3 2 0 0 0 1
+"""
+        row = self.row(0, predicted_n=12, draft_n=10, draft_n_accepted=6, decode_windows=6)
+        p = draft_phases([row], log.splitlines())["answer"]["prefix"]
+        self.assertEqual(p["eligible_windows"], 4)
+        self.assertEqual(p["first_rejected_windows"], 1)
+        self.assertEqual(p["second_not_offered_after_first"], 1)
+        self.assertEqual(p["second_rejected_after_first"], 1)
+        self.assertEqual(p["accepted_two_or_more"], 1)
+        self.assertEqual(p["second_acceptance_when_checked"], 0.5)
+        self.assertEqual(p["two_token_acceptance_fraction"], 0.25)
 
     def test_exact_boundary_and_no_thinking(self):
         m = draft_phases([self.row(3), self.row(0)], (self.log * 2).splitlines())

@@ -349,6 +349,13 @@ their combined share of eligible windows and logged window time. The accepted co
 are cumulative. A null fraction means its denominator was zero. The log cannot tell
 whether an unverified candidate would have matched.
 
+For the first two draft positions, `two_token_acceptance_fraction` counts windows
+with at least two accepted proposals over all eligible windows. The more selective
+`second_acceptance_when_checked` uses only windows that accepted the first proposal
+and offered a second one. A window that stops after accepting its only proposal
+contributes to `second_not_offered_after_first`. A first-token rejection cannot
+count as a second-token rejection.
+
 With `--phases` alone the check skips retokenization. A missing or invalid counter in any
 request suppresses the affected aggregate. Incomplete streams fail the run. These short
 exact-answer fixtures measure the HTTP path. For conversation delivery use the final app
