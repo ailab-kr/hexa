@@ -259,14 +259,17 @@ Flow Request::parse() {
     } else if (!req_grammar_text.empty()) {
         basalt::log::warn("basalt grammar", "the request has a grammar but this engine runs with --grammar off; ignored");
     }
-    size_t sg_start = ids.size() > 512 ? ids.size() - 512 : 0;
+    // A continued answer is not part of the user turn or the prompt's allowed scripts.
+    const size_t prompt_end = req_script_filter == CommonOptions::ScriptFilter::auto_ko &&
+                              req_reply > 0 && (size_t) req_reply < ids.size() ? (size_t) req_reply : ids.size();
+    size_t sg_start = prompt_end > 512 ? prompt_end - 512 : 0;
     uint16_t sys_scripts = requested_scripts;
-    size_t content = ids.size(), end_turn = ids.size();
+    size_t content = prompt_end, end_turn = prompt_end;
     if ((req_script_filter == CommonOptions::ScriptFilter::auto_mode ||
          req_script_filter == CommonOptions::ScriptFilter::auto_ko) && runtime_.o.turn_token >= 0) {
-        for (size_t i = ids.size(); i-- > 0;) {
+        for (size_t i = prompt_end; i-- > 0;) {
             if (ids[i] != runtime_.o.turn_token) continue;
-            const int64_t next = (i + 1 < ids.size()) ? ids[i + 1] : -1;
+            const int64_t next = (i + 1 < prompt_end) ? ids[i + 1] : -1;
             if ((runtime_.o.reply_role_token >= 0 && next == runtime_.o.reply_role_token) ||
                 (runtime_.o.system_role_token >= 0 && next == runtime_.o.system_role_token)) {
                 end_turn = i;
@@ -277,20 +280,22 @@ Flow Request::parse() {
             break;
         }
         if (runtime_.o.system_role_token >= 0 && runtime_.script_vocab) {
-            for (size_t i = 0; i + 1 < ids.size(); ++i) {
+            for (size_t i = 0; i + 1 < prompt_end; ++i) {
                 if (ids[i] != runtime_.o.turn_token || ids[i + 1] != runtime_.o.system_role_token) continue;
-                size_t sys_end = ids.size();
-                for (size_t j = i + 2; j < ids.size(); ++j) {
+                size_t sys_end = prompt_end;
+                for (size_t j = i + 2; j < prompt_end; ++j) {
                     if (ids[j] == runtime_.o.turn_token) { sys_end = j; break; }
                 }
                 sys_scripts |= runtime_.script_vocab->prompt_scripts(ids.data() + i, sys_end - i);
             }
         }
     }
-    script_guard.begin(req_script_filter, runtime_.script_vocab.get(), ids.data() + sg_start, ids.size() - sg_start,
+    script_guard.begin(req_script_filter, runtime_.script_vocab.get(), ids.data() + sg_start, prompt_end - sg_start,
                        sys_scripts);
-    if (req_script_filter == CommonOptions::ScriptFilter::auto_ko && content < end_turn && runtime_.script_vocab)
+    if (req_script_filter == CommonOptions::ScriptFilter::auto_ko && content < end_turn && runtime_.script_vocab) {
         script_guard.korean_turn(*runtime_.script_vocab, ids.data() + content, end_turn - content);
+        script_guard.resume_prose(*runtime_.script_vocab, ids.data() + prompt_end, ids.size() - prompt_end);
+    }
 
     grammar_resamples = 0;
     grammar_dead = false;

@@ -108,6 +108,33 @@ struct ScriptGuard {
 
     void korean_turn(const ScriptVocab& sv, const int64_t* ids, size_t n);
 
+    /// A new engine pass may start after the thinking closer or inside the answer.
+    /// Rebuild only the prose state. Committed tokens cannot be redrawn.
+    void resume_prose(const ScriptVocab& sv, const int64_t* reply, size_t n) {
+        for (size_t i = 0; i < n && prose != Prose::off; ++i) {
+            if ((uint64_t) reply[i] >= sv.size()) continue;
+            const auto tok = (int32_t) reply[i];
+            observe_prose(sv, tok, sv.token_bits(tok));
+        }
+    }
+
+private:
+    void observe_prose(const ScriptVocab& sv, int32_t tok, uint16_t bits) {
+        if (prose != Prose::off) {
+            if (prose == Prose::thinking) {
+                if (tok == sv.think_close_) prose = Prose::start;
+            } else if ((bits & ScriptVocab::kMarkup) ||
+                       (prose == Prose::start && (bits & ScriptVocab::kLatinChar))) {
+                prose = Prose::off;
+                banned_mask &= ~ScriptVocab::kLatinWord;
+            } else if (prose == Prose::start && (bits & kScriptHangul)) {
+                prose = Prose::hangul;
+                banned_mask |= ScriptVocab::kLatinWord;
+            }
+        }
+    }
+
+public:
     /// Scans `out[first .. emit_a]` (stopping at `max_emit` or any id in `eos_ids`). If a banned script token is
     /// found at `miss`, in soft (`auto`) mode unlocks that script if the model's original pick already hit the same
     /// script within `kUnlockWindowTokens` (continuing to scan remaining tokens in the window); otherwise invokes
@@ -122,18 +149,7 @@ struct ScriptGuard {
         for (int i = first; i <= limit; ++i) {
             const int32_t tok = out[i];
             const uint16_t bits = sv->token_bits(tok);
-            if (prose != Prose::off) {
-                if (prose == Prose::thinking) {
-                    if (tok == sv->think_close_) prose = Prose::start;
-                } else if ((bits & ScriptVocab::kMarkup) ||
-                           (prose == Prose::start && (bits & ScriptVocab::kLatinChar))) {
-                    prose = Prose::off;
-                    banned_mask &= ~ScriptVocab::kLatinWord;
-                } else if (prose == Prose::start && (bits & kScriptHangul)) {
-                    prose = Prose::hangul;
-                    banned_mask |= ScriptVocab::kLatinWord;
-                }
-            }
+            observe_prose(*sv, tok, bits);
             const uint16_t orig_bits = bits & banned_mask;
             if (orig_bits != 0) {
                 const int hit_pos = emitted_pos;

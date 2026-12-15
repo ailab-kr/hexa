@@ -341,6 +341,22 @@ void test_korean_prose() {
     const int64_t ko[] = {0};
     g.begin(Filter::auto_mode, &sv, ko, 1);
     scan({4, 0, 1}, -1);
+    const int64_t reply[] = {1, 4, 0, 8};
+    start({0});
+    g.resume_prose(sv, reply, 1);    // still thinking
+    scan({1}, -1);
+    start({0});
+    g.resume_prose(sv, reply, 2);    // budget closer appended by the server
+    scan({0, 1}, 1);
+    start({0});
+    g.resume_prose(sv, reply, 3);    // resumed after Korean text
+    scan({1}, 0);
+    start({0});
+    g.resume_prose(sv, reply, 4);    // entered tool markup
+    scan({0, 1}, -1);
+    start({0, 1});
+    g.resume_prose(sv, reply, 3);
+    scan({1}, -1);
     sv.build(pieces, {});
     start({0});
     scan({4, 0, 1}, -1);
