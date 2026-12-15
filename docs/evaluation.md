@@ -358,6 +358,15 @@ kernels. `verify_time_fraction` divides total verification time by total logged
 window time across requests and is null for zero elapsed time. Keep unprofiled
 end-to-end measurements separate when comparing throughput.
 
+Check `eligible_by_width` alongside the overall acceptance rate. A policy can
+increase acceptance simply by offering fewer tokens. This list groups the same
+windows as `prefix.eligible_windows` by verification width, including one
+mandatory token. Within each width, `first_acceptance` is the fraction of
+windows accepting at least one draft, while `acceptance` divides all accepted
+drafts by all offers. Both are null at width one. Compare `tokens_per_window`
+and `mean_window_ms` as well. Width selection depends on the request and the
+drafter's confidence, so differences across widths do not isolate kernel costs.
+
 For the first two draft positions, `two_token_acceptance_fraction` counts windows
 with at least two accepted proposals over all eligible windows. The more selective
 `second_acceptance_when_checked` uses only windows that accepted the first proposal

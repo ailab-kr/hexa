@@ -1,6 +1,6 @@
 """Reconcile a serial Qwen4 draft log with the matching Responses usage counters."""
 import math
-from collections import Counter
+from collections import Counter, defaultdict
 
 
 def _blocks(lines):
@@ -29,7 +29,19 @@ def _blocks(lines):
         yield block
 
 
-def _stats(counts):
+def _width_stats(width, counts):
+    windows = counts["windows"]
+    offered = (width - 1) * windows
+    accepted = counts["accepted"]
+    return dict(width=width, windows=windows, offered=offered, accepted=accepted,
+                acceptance=accepted / offered if offered else None,
+                first_acceptance=counts["one"] / windows if offered else None,
+                tokens_per_window=(windows + accepted) / windows,
+                mean_verify_ms=counts["verify_ms"] / windows,
+                mean_window_ms=counts["ms"] / windows)
+
+
+def _stats(counts, widths):
     windows = counts["windows"]
     offered = counts["offered"]
     eligible = counts["eligible"]
@@ -44,6 +56,7 @@ def _stats(counts):
                 mean_post_verify_ms=counts["post_ms"] / windows if windows else None,
                 verify_time_fraction=counts["verify_ms"] / counts["ms"] if counts["ms"] else None,
                 lookup_or_grammar_windows=counts["other"],
+                eligible_by_width=[_width_stats(w, widths[w]) for w in sorted(widths)],
                 prefix=dict(eligible_windows=eligible, no_offer_windows=counts["no_offer"],
                             first_rejected_windows=counts["rejected"],
                             second_not_offered_after_first=counts["second_skipped"],
@@ -64,6 +77,7 @@ def draft_phases(rows, lines):
     window spanning the reasoning boundary. Never estimate a split from time.
     """
     totals = {name: Counter() for name in ("reasoning", "answer", "boundary", "terminal", "all")}
+    widths = {name: defaultdict(Counter) for name in totals}
     if not rows:
         raise ValueError("no requests")
     for row, block in zip(rows, _blocks(lines), strict=True):
@@ -94,11 +108,13 @@ def draft_phases(rows, lines):
                 name = "answer"
             else:
                 name = "boundary"
-            for bucket in (totals[name], totals["all"]):
+            for phase in (name, "all"):
+                bucket = totals[phase]
                 bucket.update(windows=1, emitted=end - pos, offered=width - 1, accepted=a, ms=ms, other=other,
                               pre_ms=pre, verify_ms=verify, post_ms=post)
                 # Only compare ordinary decoding windows entirely inside one phase.
                 if j and name in ("reasoning", "answer"):
+                    widths[phase][width].update(windows=1, accepted=a, one=a >= 1, verify_ms=verify, ms=ms)
                     bucket.update(eligible=1, eligible_ms=ms, no_offer=width == 1,
                                   rejected=width > 1 and a == 0, one=a >= 1, two=a >= 2,
                                   second_skipped=width == 2 and a == 1,
@@ -108,4 +124,4 @@ def draft_phases(rows, lines):
             hits += a
         if (pos, drafts, hits) != (n, offered, accepted):
             raise ValueError("draft log and usage differ, check for extra requests, passes or truncated windows")
-    return {k: _stats(v) for k, v in totals.items()}
+    return {k: _stats(v, widths[k]) for k, v in totals.items()}

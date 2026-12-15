@@ -53,6 +53,30 @@ C 5 5 7 100
         self.assertEqual(zero["mean_verify_ms"], 0)
         self.assertIsNone(zero["verify_time_fraction"])
 
+    def test_widths_exclude_prompt_boundary_and_terminal(self):
+        m = draft_phases([self.row()], self.log.splitlines())
+        self.assertEqual([w["width"] for w in m["all"]["eligible_by_width"]], [2, 3])
+        self.assertEqual(m["boundary"]["eligible_by_width"], [])
+        self.assertEqual(m["terminal"]["eligible_by_width"], [])
+        self.assertEqual(m["reasoning"]["eligible_by_width"][0]["acceptance"], 0.5)
+        self.assertEqual(m["answer"]["eligible_by_width"][0]["accepted"], 1)
+
+    def test_widths_pool_counts_and_time_over_requests(self):
+        lines = ["R", "W 1 0 0 0 1 1", "W 3 1 0 2 4 1", "W 1 0 0 0 2 0",
+                 "W 1 0 0 0 1 1", "R", "W 1 0 0 0 1 1", "W 3 0 0 0 6 2",
+                 "W 3 2 0 1 2 0", "W 1 0 0 0 1 1"]
+        rows = [self.row(0, predicted_n=5, decode_windows=4, draft_n=2, draft_n_accepted=1),
+                self.row(0, predicted_n=6, decode_windows=4, draft_n=4, draft_n_accepted=2)]
+        m = draft_phases(rows, lines)
+        single, wide = m["answer"]["eligible_by_width"]
+        self.assertEqual(single["tokens_per_window"], 1)
+        self.assertIsNone(single["acceptance"])
+        self.assertIsNone(single["first_acceptance"])
+        self.assertEqual(wide, dict(width=3, windows=3, offered=6, accepted=3,
+                                    acceptance=0.5, first_acceptance=2 / 3, tokens_per_window=2,
+                                    mean_verify_ms=4, mean_window_ms=6))
+        self.assertEqual(m["all"]["eligible_by_width"], [single, wide])
+
     def test_single_token_causes_and_time_share(self):
         log = """R
 W 1 0 0 0 0 8
