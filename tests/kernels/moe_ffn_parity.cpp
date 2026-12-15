@@ -358,6 +358,29 @@ int main() {
         }
         // invariance: row 5 alone, then inside windows of 8, 9, 31, 64 and 128 rows
         int bad_t = 0;
+        // Two adjacent decode rows can share any number of experts. Reverse the
+        // shared picks so that a token's rank is not its neighbour's rank.
+        for (int shared = 0; shared <= K; ++shared) {
+            std::vector<int32_t> ids(2 * K);
+            for (int j = 0; j < K; ++j) {
+                ids[j] = j;
+                ids[K + j] = j < shared ? K - 1 - j : K + j;
+            }
+            std::vector<float> y, h;
+            run(0, 2, ids, y, h);
+            for (int t = 0; t < 2; ++t) {
+                const auto begin = ids.begin() + t * K;
+                std::vector<float> single_y, single_h;
+                // Poison reused buffers before the independent reference launch.
+                CK(cudaMemset(th, 0xff, (size_t) K * F * sizeof(*th)));
+                CK(cudaMemset(ty, 0xff, (size_t) K * H * sizeof(*ty)));
+                run(t, 1, std::vector<int32_t>(begin, begin + K), single_y, single_h);
+                const bool same = !std::memcmp(y.data() + t * K * H, single_y.data(), K * H * sizeof(float)) &&
+                                  !std::memcmp(h.data() + t * K * F, single_h.data(), K * F * sizeof(float));
+                if (!same) std::printf("  pair with %d shared experts, row %d: h or y DIFFER\n", shared, t);
+                bad_t += !same;
+            }
+        }
         for (const int spread : {E, 12}) {
             const auto all = choices(RW, spread);
             std::vector<float> y1, h1;

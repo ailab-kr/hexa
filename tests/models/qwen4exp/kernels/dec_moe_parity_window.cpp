@@ -63,6 +63,8 @@ void window_checks(LayerCase& c, int T) {
             std::memcpy(h_cpu, cpu.data(), cpu.size() * 4);
             std::memcpy(h_peer, peer.data(), peer.size() * 4);
             std::memset(h_words, 0, 256);
+            // Match the split route's initial state even when a smaller window follows a larger one.
+            h_rings[5] = K::DmRing{};
             K::DmRouteArgs ra;
             ra.ids = d_ids; ra.x = dv[0].x; ra.n_tok = T; ra.k = (int) KK; ra.n_embd = (int) H; ra.n_expert = (int) NE;
             ra.layer = l; ra.res0 = d_res0; ra.res1 = d_res1; ra.cache_base = dv[0].blob; ra.slot_off = nullptr;
@@ -409,6 +411,33 @@ void window_checks(LayerCase& c, int T) {
                 for (int i = 0; i < n; ++i) if (kind[i] == 0) rows.push_back(i);
                 std::snprintf(what, sizeof what, "glue rows T=%d (%d groups)", T, P.counts[0]);
                 report(what, l, ndiff_rows(a4, b4, rows), rows.size() * H);
+                if (a3b && L.gu_type == 40 && L.d_type == 40 && T == 2) {
+                    // Both tokens route to expert 7. Check both positions against a single-token launch
+                    // and the same encoded inputs against the double-precision reference.
+                    Groups pairs;
+                    size_t bad = 0;
+                    for (int t = 0; t < T; ++t) {
+                        K::DmGlueArgs one = ga;
+                        one.ids += t * KK;
+                        one.xq = static_cast<const uint8_t*>(d_xq2) + (size_t) t * H / 32 * 36;
+                        one.n_tok = 1;
+                        ck(cudaMemsetAsync(d_p4, 0xff, (size_t) KK * H * 4, s0), "clear singleton");
+                        K::dec_moe_glue(L, one, dv[0].scr, d_p4, (int) KK, s0);
+                        ck(cudaStreamSynchronize(s0), "glue singleton");
+                        const auto single = down(d_p4, (size_t) KK * H);
+                        for (int i : rows) {
+                            if (i / KK != t) continue;
+                            pairs.ptr.push_back(pt[ids[i]]);
+                            pairs.start.push_back((int) pairs.dst.size());
+                            pairs.dst.push_back(i);
+                            pairs.tok.push_back(t);
+                            for (int64_t j = 0; j < H; ++j)
+                                bad += std::memcmp(&single[(i % KK) * H + j], &b4[i * H + j], sizeof(float)) != 0;
+                        }
+                    }
+                    report("glue pair vs single", l, bad, rows.size() * H);
+                    check_iq_q5_reference(L, blobs, q2, pairs, b4, l, dv[0].blob);
+                }
                 {   // the ring's work in the launch: the ring, the mapped rows, the words and the kinds as route's
                     const std::vector<uint8_t> ring0((const uint8_t*) (h_rings + 5), (const uint8_t*) (h_rings + 6));
                     const std::vector<uint8_t> xm0((const uint8_t*) (h_x + (size_t) 5 * MT * H),

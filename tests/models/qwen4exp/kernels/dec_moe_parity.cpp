@@ -304,6 +304,8 @@ int main(int argc, char** argv) {
             window_checks(c, T);
         }
 
+        if (nvfp4 && a3b) window_checks(c, 2);   // exercise shared two-token groups without changing the earlier fixtures
+
         // ---- the window on two cards
         if (two && peer_ok) {
             two_card_checks(c);
