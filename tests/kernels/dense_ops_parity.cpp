@@ -65,6 +65,62 @@ float fb(uint16_t h) {
     return f;
 }
 
+// Freeze both candidate rows. Changing only the first pair weight must redirect the
+// second pick and its confidence. Check both walks against closed-form answers.
+void check_conditional_picks() {
+    constexpr int K = 16, R = 256, P = 2, stride = basalt::kernels::kLogprobStride;
+    std::vector<float> lp(P * stride), h(P * R);
+    std::vector<uint16_t> pred(5 * R), succ(5 * R);
+    for (int p = 0; p < P; ++p) {
+        h[p * R] = 1.f;
+        for (int k = 0; k < K; ++k) {
+            const int32_t id = k < 2 ? 2 * p + k : -1;
+            std::memcpy(&lp[p * stride + 2 + 2 * k], &id, sizeof(id));
+        }
+    }
+    lp[5] = -1.f;
+    lp[stride + 5] = -0.5f;
+    pred[4 * R] = pred[0] = bf(1.f);
+    pred[R] = bf(-1.f);
+    succ[R] = bf(2.f);
+    succ[2 * R] = bf(1.f);
+    succ[3 * R] = bf(-1.f);
+
+    float *dlp = up(lp), *dh = up(h), *conf = up(std::vector<float>(P)), *pairs = nullptr;
+    uint16_t *dp = up(pred), *ds = up(succ);
+    int32_t *anchor = up(std::vector<int32_t>{4}), *ids = up(std::vector<int32_t>(P));
+    if (cudaMalloc(&pairs, basalt::kernels::candidate_path_pair_floats(P, K) * sizeof(float)) != cudaSuccess) ++fails;
+    // First scores (0, -1 + 2 * scale). The selected predecessor gives second
+    // scores (1, -1.5) after token 0 and (-1, 0.5) after token 1.
+    auto prob = [](double gap) { return 1.0 / (1.0 + std::exp(-gap)); };
+    for (int path : {0, 1}) {
+        float* scale = up(std::vector<float>{path ? 1.f : 0.25f, 1.f});
+        for (bool parallel : {false, true}) {
+            cudaMemsetAsync(ids, 0xff, P * sizeof(int32_t), S);
+            cudaMemsetAsync(conf, 0, P * sizeof(float), S);
+            basalt::kernels::candidate_path(dlp, stride, K, dh, dp, ds, R, anchor, P, ids, conf, {}, S, nullptr, scale,
+                                            parallel ? pairs : nullptr);
+            const auto got = down(ids, P);
+            const auto c = down(conf, P);
+            if (got[0] != path || got[1] != 2 + path || !(std::abs(c[0] - prob(path ? 1.0 : 0.5)) < 1e-5) ||
+                !(std::abs(c[1] - prob(path ? 1.5 : 2.5)) < 1e-5)) {
+                std::printf("candidate_path conditional path %d parallel %d: got %d %d at %.6f %.6f FAIL\n",
+                            path, int(parallel), got[0], got[1], c[0], c[1]);
+                ++fails;
+            }
+        }
+        cudaFree(scale);
+    }
+    cudaFree(pairs);
+    cudaFree(ids);
+    cudaFree(anchor);
+    cudaFree(ds);
+    cudaFree(dp);
+    cudaFree(conf);
+    cudaFree(dh);
+    cudaFree(dlp);
+}
+
 }  // namespace
 
 int main() {
@@ -260,6 +316,7 @@ int main() {
             }
         report("dyn_conv2", y, want, 1e-5);
     }
+    check_conditional_picks();
     {   // candidate_path against the same walk on the CPU
         const int V = 4096, R = 256, K = 64, P = 7;
         std::vector<uint16_t> pred((size_t) V * R), succ((size_t) V * R);
