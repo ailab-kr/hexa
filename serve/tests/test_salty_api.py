@@ -314,7 +314,8 @@ class Routes(unittest.TestCase):
                                 "config": {"version": 2, "server": {"port": 9000}, "engine": {"kv": "int8"},
                                            "models": [{"model": "/m/x.gguf", "alias": "a", "max-tokens": 5,
                                                        "nested": {"keep": [{"n": 1}]}}]}})
-        self.assertNotRegex(json.dumps(body), r"s[1-9]\b")
+        # the random temporary path may itself end in s1 to s9
+        self.assertNotRegex(json.dumps(body).replace(json.dumps(path)[1:-1], ""), r"s[1-9]\b")
         # no config file: the command line alone
         self.svc.settings_view = settings_view(None, ["--model", "/m/x.gguf", "--api-key", "s1", "--kv", "int8"])
         self.assertEqual(self.get("/api/salty/config"), (200, {"command_line": ["--model", "/m/x.gguf", "--kv", "int8"]}))
