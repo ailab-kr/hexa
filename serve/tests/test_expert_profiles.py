@@ -157,6 +157,7 @@ class Profiles(unittest.TestCase):
         prose = directory / "qwen4-35b-5070ti-384k-prose.json"
         expected = json.loads(chat.read_text(encoding="utf-8"))
         expected["models"][0]["script-filter"] = "auto-ko"
+        expected["models"][0]["short-ko-budget-tokens"] = 96
         expected["engine"]["conversation-cache-min-tokens"] = 8192
         expected["engine"]["exp"] += ",kv_replay_mib=640"
         expected["engine"]["vram-reserve-mib"] = 416
@@ -172,10 +173,10 @@ class Profiles(unittest.TestCase):
         path = ROOT / "docs/configuration/qwen4-35b-5070ti-384k-prose.json"
         cfg = ["--config", str(path)]
         (base, _, words, _), = model_settings(build_parser(), cfg)
-        (short, _, changed, _), = model_settings(build_parser(), cfg + ["--short-ko-budget-tokens", "96"])
-        self.assertEqual(base.short_ko_budget_tokens, 0)
-        self.assertEqual(short.short_ko_budget_tokens, 96)
-        self.assertEqual(short.reasoning_effort, "low")
+        (off, _, changed, _), = model_settings(build_parser(), cfg + ["--short-ko-budget-tokens", "0"])
+        self.assertEqual(base.short_ko_budget_tokens, 96)
+        self.assertEqual(off.short_ko_budget_tokens, 0)
+        self.assertEqual(off.reasoning_effort, "low")
         self.assertEqual(words, changed)
 
     def test_general_serial(self):

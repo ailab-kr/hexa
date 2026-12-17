@@ -39,7 +39,8 @@ cap, `reasoning_budget_tokens` wins over `thinking_budget_tokens`, then `reasoni
 ## Short Korean chat
 
 `--short-ko-budget-tokens N` sets an optional thinking cap on short
-Korean turns at low effort. It defaults to zero (disabled). Use the
+Korean turns at low effort. It defaults to zero (disabled). The
+[384K Prose](../qwen4-korean-prose.md) preset sets 96. Use the
 same key without the leading dashes in a model entry. An explicit
 request budget, including zero, takes precedence. A smaller positive
 server budget still applies.
