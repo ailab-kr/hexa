@@ -62,7 +62,7 @@ for the counting rules and benchmark comparison.
 | Flag | Binary | What it does |
 |---|---|---|
 | `--dump-residual`, `--dump-mixed`, `--dump-final-r` | CLI | Write residual or head inputs as f32, for bisecting. |
-| `--dump-routing` | CLI | Routed expert ids and weights per layer and position. |
+| `--dump-routing` | CLI | Routed expert IDs per layer and position, including speculative rows. Multi-row verification writes zero placeholders for weights. See the [Qwen4 comparison protocol](../qwen4-routing.md). |
 | `--spec-oracle FILE` | CLI | With `--spec N` on a pack without a drafter: draft from an expected continuation. The verify exactness test. |
 | `--prefill-until P` | CLI | Batch the first P prompt positions; run the rest teacher-forced. |
 | `--spec-corrupt N` | CLI | Replace every Nth draft with a wrong token, to test rejection. |
