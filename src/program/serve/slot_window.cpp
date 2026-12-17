@@ -524,9 +524,9 @@ bool Runtime::end_slot(int b, const char* fin) {
     // sl.produced includes the token sampled before slot admission. Include
     // its decode time in BDONE too, keeping per-window diagnostics slot-only.
     const double all_ms = sl.sum_ms + ms;
-    std::printf("BDONE %d %lld %s %.1f %lld %lld %lld %lld %lld %lld\n", b, (long long) sl.produced, fin, all_ms,
+    std::printf("BDONE %d %lld %s %.1f %lld %lld %lld %lld %lld %lld %lld\n", b, (long long) sl.produced, fin, all_ms,
                 (long long) sl.drafts_accepted, (long long) sl.drafts_offered, (long long) sl.windows,
-                (long long) lc.hits, (long long) lc.lookups, (long long) lc.offloaded);
+                (long long) lc.hits, (long long) lc.lookups, (long long) lc.offloaded, (long long) lc.files);
     if (sl.decode_timing && sl.windows > 0) {
         const auto& timing = *sl.decode_timing;
         if (lc.cpu_jobs > 0)

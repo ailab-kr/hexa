@@ -470,9 +470,12 @@ int Session::own_window(const float* chance, int n) const {
     if (solo_now() && e_.solo_rule_on_ && !e_.df_on && !e_.dm_on) return basalt::core::DraftRuleAdapt::window(e_.solo_rule_now_, chance, n, cap);
     int T = 1;
     const basalt::core::DraftCumAdapt& cum = solo_now() ? e_.solo_cum_ : cum_;
-    // DMTP has already paid for both T1 and the parallel block. Keep more of
-    // that block when the extra verification rows cost less than another round.
-    const float threshold = e_.dm_on ? 0.65f * cum.th() : cum.th();
+    // DMTP has already paid for both T1 and the parallel block. Keep more of that block when the extra verification
+    // rows cost less than another round. Basalt 0.8.0 keeps DFlash 2 drafts down to 0.7 of the threshold, the best greedy
+    // rates on a RTX 5090. Hexa leaves DFlash 2 at the full threshold: with the 384K Chat preset on a RTX 5070 Ti, 0.7
+    // cut the replay suite's decode rate by 3.7%. `--exp cum_scale=0.7` gives Basalt's factor.
+    constexpr float kDmtpKeep = 0.65f * 0.7f;
+    const float threshold = (e_.dm_on ? kDmtpKeep : 1.0f) * cum.th();
     while (T < cap && T - 1 < n && basalt::core::draft_keep(cum.table, chance, T - 1, threshold)) ++T;
     return T;
 }
@@ -687,7 +690,13 @@ Result Session::prefill_chunk(const basalt::model::PrefillRequest& r) {
         return {};
     }
     if (stopped == 2) return {Status::Refused, err};
-    if (r.stop && r.stop()) return {};   // the engine ends a cancelled read
+    if (r.stop && r.stop()) {   // the engine ends a cancelled read
+        // cancels are ordinary traffic, so the level is info; the message stays because it may be the first
+        // witness of a device error
+        basalt::log::info("basalt serve", "a prompt read stopped (code %lld, pos %lld): %s", (long long) stopped,
+                          (long long) r.pos, err.empty() ? "no message" : err.c_str());
+        return {};
+    }
     return {Status::Error, err};
 }
 

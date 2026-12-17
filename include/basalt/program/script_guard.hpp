@@ -30,12 +30,14 @@ enum ScriptMask : uint16_t {
     kScriptHebrew     = 1u << 6,  // Hebrew
     kScriptDevanagari = 1u << 7,  // Devanagari
     kScriptGreek      = 1u << 8,  // Greek + Coptic + Extended
+    kScriptLatin      = 1u << 9,  // ASCII letters, Latin-1 letters, Latin Extended-A/B
 };
 
-inline constexpr int kNumGuardedScripts = 9;
+inline constexpr int kNumGuardedScripts = 10;
 inline constexpr uint16_t kAllGuardedScripts =
     kScriptCJK | kScriptHangul | kScriptKana | kScriptCyrillic | kScriptThai | kScriptArabic |
-    kScriptHebrew | kScriptDevanagari;   // kScriptGreek excluded from default auto-ban to avoid math/formula false positives
+    kScriptHebrew | kScriptDevanagari;   // kScriptGreek excluded from default auto-ban to avoid math/formula
+                                         // false positives; kScriptLatin is guarded alone by ban-latin
 
 /// Request-level auto+script overrides. Only explicitly selected scripts are unlocked.
 bool parse_script_filter(std::string_view value, CommonOptions::ScriptFilter& mode, uint16_t& extra);
@@ -52,6 +54,14 @@ public:
 
     bool empty() const { return scripts_.empty(); }
     size_t size() const { return scripts_.size(); }
+
+    /// Bit 0: the token carries a code fence (```), bit 1: it carries a single backtick. The ban-latin
+    /// mode keeps its code-span state from these, so Latin inside code is not penalised.
+    enum TokenMark : uint8_t { kMarkFence = 1u << 0, kMarkTick = 1u << 1 };
+
+    uint8_t token_marks(int32_t id) const {
+        return (id >= 0 && (size_t) id < marks_.size()) ? marks_[(size_t) id] : 0;
+    }
 
     uint16_t token_script(int32_t id) const { return token_bits(id) & ~kTags; }
 
@@ -71,10 +81,10 @@ private:
         return (id >= 0 && (size_t) id < scripts_.size()) ? scripts_[(size_t) id] : 0;
     }
 
-    // Separate from Unicode script masks. These bits never grant prompt permissions.
-    static constexpr uint16_t kLatinWord = 1u << 9;
-    static constexpr uint16_t kLatinChar = 1u << 10;
-    static constexpr uint16_t kMarkup = 1u << 11;
+    // Separate from Unicode script masks (bits 0 to 9). These bits never grant prompt permissions.
+    static constexpr uint16_t kLatinWord = 1u << 10;
+    static constexpr uint16_t kLatinChar = 1u << 11;
+    static constexpr uint16_t kMarkup = 1u << 12;
     static constexpr uint16_t kTags = kLatinWord | kLatinChar | kMarkup;
     int32_t think_close_ = -1;
     static constexpr size_t kMaxCachedBiases = 64;
@@ -87,6 +97,7 @@ private:
     static constexpr uint32_t kFragment = 1u << 31;
     std::vector<uint32_t> prompt_codes_;
     std::vector<std::string> fragments_;
+    std::vector<uint8_t> marks_;
     mutable std::mutex mu_;
     mutable std::unordered_map<uint32_t, std::shared_ptr<const std::vector<float>>> bias_cache_;
 };
@@ -99,6 +110,9 @@ struct ScriptGuard {
     Prose prose = Prose::off;
     bool on = false;
     bool hard_ban = false;
+    bool latin_mode = false;   ///< ban-latin: Latin inside inline code and fences is allowed
+    bool fence_open = false;
+    bool inline_open = false;
     uint16_t banned_mask = 0;
     int emitted_pos = 0;
     std::array<int, kNumGuardedScripts> last_hit_pos{};
@@ -150,7 +164,20 @@ public:
             const int32_t tok = out[i];
             const uint16_t bits = sv->token_bits(tok);
             observe_prose(*sv, tok, bits);
-            const uint16_t orig_bits = bits & banned_mask;
+            bool in_code = false;
+            if (latin_mode) {
+                const uint8_t mk = sv->token_marks(tok);
+                if ((mk & ScriptVocab::kMarkFence) != 0) {
+                    fence_open = !fence_open;
+                    in_code = true;   // the info string after ``` is code too
+                } else if ((mk & ScriptVocab::kMarkTick) != 0) {
+                    inline_open = !inline_open;
+                    in_code = true;
+                } else {
+                    in_code = fence_open || inline_open;
+                }
+            }
+            const uint16_t orig_bits = in_code ? 0 : (uint16_t) (bits & banned_mask);
             if (orig_bits != 0) {
                 const int hit_pos = emitted_pos;
                 if (!hard_ban) {

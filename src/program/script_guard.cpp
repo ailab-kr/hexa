@@ -17,6 +17,13 @@ struct ScriptRange {
 };
 
 constexpr ScriptRange kScriptRanges[] = {
+    {0x0041u, 0x005Au, kScriptLatin},       // A-Z
+    {0x0061u, 0x007Au, kScriptLatin},       // a-z
+    {0x00AAu, 0x00AAu, kScriptLatin},       // feminine ordinal
+    {0x00BAu, 0x00BAu, kScriptLatin},       // masculine ordinal
+    {0x00C0u, 0x00D6u, kScriptLatin},       // Latin-1 letters
+    {0x00D8u, 0x00F6u, kScriptLatin},       // Latin-1 letters, around the multiplication sign
+    {0x00F8u, 0x024Fu, kScriptLatin},       // Latin-1 remainder, Extended-A and -B
     {0x0370u, 0x03FFu, kScriptGreek},       // Greek and Coptic
     {0x1F00u, 0x1FFFu, kScriptGreek},       // Greek Extended
     {0x0400u, 0x052Fu, kScriptCyrillic},    // Cyrillic + Supplement
@@ -76,6 +83,7 @@ struct PromptDecoder {
                 if (--remaining == 0 && cp >= minimum) mask |= script_of(cp);
             } else {
                 const int width = utf8_width(b);
+                if (b < 0x80u) mask |= script_of(b);
                 remaining = width > 1 ? width - 1 : 0;
                 cp = b & (0x7Fu >> width);
                 minimum = width == 2 ? 0x80u : width == 3 ? 0x800u : 0x10000u;
@@ -87,6 +95,11 @@ struct PromptDecoder {
 
 constexpr float kAutoPenalty = -10.0f;
 constexpr float kProsePenalty = -5.0f;
+
+void mark_token(std::string_view b, uint8_t& mark) {
+    if (b.find("```") != b.npos) mark |= ScriptVocab::kMarkFence;
+    else if (b.find('`') != b.npos) mark |= ScriptVocab::kMarkTick;
+}
 
 }  // namespace
 
@@ -117,6 +130,7 @@ uint16_t classify_utf8_scripts(std::string_view text) {
 
 void ScriptVocab::reset(size_t size) {
     scripts_.assign(size, 0);
+    marks_.assign(size, 0);
     prompt_codes_.assign(size, 0);
     fragments_.clear();
     bias_cache_.clear();
@@ -125,6 +139,7 @@ void ScriptVocab::reset(size_t size) {
 void ScriptVocab::add_token(size_t id, std::string_view bytes) {
     if (bytes.empty()) return;
     scripts_[id] = classify_utf8_scripts(bytes);
+    mark_token(bytes, marks_[id]);
     if (fragment(bytes)) {
         prompt_codes_[id] = kFragment | (uint32_t) fragments_.size();
         fragments_.emplace_back(bytes);
@@ -219,6 +234,10 @@ bool parse_script_filter(std::string_view value, CommonOptions::ScriptFilter& mo
         mode = Filter::auto_ko;
         return true;
     }
+    if (value == "ban-latin") {
+        mode = Filter::ban_latin;
+        return true;
+    }
     if (value == "off" || value == "ban-cjk") {
         mode = value == "off" ? Filter::off : Filter::ban_cjk;
         return true;
@@ -252,6 +271,9 @@ void ScriptGuard::begin(CommonOptions::ScriptFilter mode, const ScriptVocab* sv,
     prose = Prose::off;
     on = false;
     hard_ban = false;
+    latin_mode = false;
+    fence_open = false;
+    inline_open = false;
     banned_mask = 0;
     emitted_pos = 0;
     last_hit_pos.fill(-1);
@@ -260,6 +282,16 @@ void ScriptGuard::begin(CommonOptions::ScriptFilter mode, const ScriptVocab* sv,
         on = true;
         hard_ban = true;
         banned_mask = kScriptCJK | kScriptHangul;
+        return;
+    }
+    if (mode == CommonOptions::ScriptFilter::ban_latin) {
+        // Latin is not in kAllGuardedScripts: auto must never punish it. This mode bans it alone, and
+        // only when the last user turn has no Latin to keep (an English system turn does not count).
+        if ((sv->prompt_scripts(prompt, n_prompt) & kScriptLatin) != 0) return;
+        on = true;
+        hard_ban = false;
+        latin_mode = true;
+        banned_mask = kScriptLatin;
         return;
     }
     const uint16_t pmask = (uint16_t) (sv->prompt_scripts(prompt, n_prompt) | extra_allowed);

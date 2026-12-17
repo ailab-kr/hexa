@@ -28,13 +28,17 @@ void test_defaults() {
 }
 
 void test_classify() {
-    check(classify_utf8_scripts("hello world 123") == 0, "ascii has no guarded scripts");
-    check(classify_utf8_scripts("Füllung Straße őűáé — “quote”") == 0, "German/Hungarian/em-dash/quotes are allowed");
+    check(classify_utf8_scripts("hello world 123") == kScriptLatin, "ASCII letters are Latin");
+    check(classify_utf8_scripts("Füllung Straße őűáé — “quote”") == kScriptLatin,
+          "German/Hungarian letters are Latin; em-dash and quotes are not letters");
+    check(classify_utf8_scripts("ÄÖÜ ß æøå Āā Čč") == kScriptLatin, "Latin-1 and Extended-A letters are Latin");
+    check(classify_utf8_scripts("123 !? () × ÷ —") == 0, "digits, punctuation and symbols are not a script");
     check((classify_utf8_scripts("Привет мир") & kScriptCyrillic) != 0, "Cyrillic detected");
     check((classify_utf8_scripts("สวัสดี") & kScriptThai) != 0, "Thai detected");
     check((classify_utf8_scripts("مرحبا") & kScriptArabic) != 0, "Arabic detected");
     check((classify_utf8_scripts("填充") & kScriptCJK) != 0, "CJK Unified Ideographs detected");
-    check((classify_utf8_scripts("abc中def") & kScriptCJK) != 0, "mixed ASCII+CJK detected");
+    check((classify_utf8_scripts("abc中def") & (kScriptCJK | kScriptLatin)) == (kScriptCJK | kScriptLatin),
+          "mixed Latin+CJK detected");
     check((classify_utf8_scripts("㐀") & kScriptCJK) != 0, "CJK Ext A detected");
     check((classify_utf8_scripts("，。") & kScriptCJK) != 0, "CJK/fullwidth punctuation detected");
     check((classify_utf8_scripts("（テスト）") & (kScriptCJK | kScriptKana)) == (kScriptCJK | kScriptKana),
@@ -99,7 +103,7 @@ void test_split_prompt() {
     ScriptVocab sv;
     sv.build({"a\xED", "\x95\x9CЯ\xE3", "\x82\xA2!", "x", ""}, {4});
     const int64_t mix[] = {0, 1, 2};
-    check(sv.prompt_scripts(mix, 3) == (kScriptHangul | kScriptCyrillic | kScriptKana), "mixed boundaries");
+    check(sv.prompt_scripts(mix, 3) == (kScriptHangul | kScriptCyrillic | kScriptKana | kScriptLatin), "mixed boundaries");
     ScriptGuard g;
     g.begin(CommonOptions::ScriptFilter::auto_mode, &sv, mix, 3);
     check((g.banned_mask & (kScriptHangul | kScriptCyrillic | kScriptKana | kScriptCJK)) == 0,
@@ -107,8 +111,11 @@ void test_split_prompt() {
     check((g.banned_mask & kScriptArabic) != 0, "auto still guards absent scripts");
     for (int64_t gap : {-1, 3, 4, 100}) {
         const int64_t ids[] = {0, gap, 1};
-        check(sv.prompt_scripts(ids, 3) == kScriptCyrillic, "do not join across text, end or invalid ids");
+        check(sv.prompt_scripts(ids, 3) == (kScriptCyrillic | kScriptLatin), "do not join across text, end or invalid ids");
     }
+    const int64_t cut[] = {0};   // an ASCII letter beside a split character still counts as Latin
+    g.begin(CommonOptions::ScriptFilter::ban_latin, &sv, cut, 1);
+    check(!g.on, "ban-latin sees Latin in a token that ends partway through a character");
     // Rebuilding from the grammar vocabulary must drop cached penalties and end-token fragments.
     auto old = sv.bias(kScriptCyrillic, false);
     check((*old)[1] < 0, "original vocabulary penalty");
@@ -129,7 +136,7 @@ void test_decode_pack_bytes() {
     check(grammar::decode_pack_bytes(vj, tj, 3, {2}, bytes, markers, err), "decode_pack_bytes succeeds");
     ScriptVocab sv;
     sv.build(bytes, {2});
-    check(sv.token_script(0) == 0 && (sv.token_script(1) & kScriptCJK) != 0 && sv.token_script(2) == 0,
+    check(sv.token_script(0) == kScriptLatin && (sv.token_script(1) & kScriptCJK) != 0 && sv.token_script(2) == 0,
           "decode_pack_bytes -> ScriptVocab classifies tokens and ignores control/EOS");
 }
 
@@ -370,6 +377,63 @@ void test_korean_prose() {
     scan({4, 0, 1}, -1);
 }
 
+void test_ban_latin() {
+    // 0: "hello" (Latin), 1: "Привет" (Cyrillic), 2: "`", 3: "```", 4: "```json", 5: "мир" (EOS)
+    std::vector<std::string> bytes = {"hello", "Привет", "`", "```", "```json", "мир"};
+    std::vector<int32_t> ends = {5};
+    ScriptVocab sv;
+    sv.build(bytes, ends);
+    check(sv.token_script(0) == kScriptLatin && (sv.token_marks(0) & ScriptVocab::kMarkTick) == 0,
+          "Latin token has no code mark");
+    check((sv.token_marks(2) & ScriptVocab::kMarkTick) != 0 && (sv.token_marks(3) & ScriptVocab::kMarkFence) != 0 &&
+              (sv.token_marks(4) & ScriptVocab::kMarkFence) != 0,
+          "backtick and fence tokens carry their marks");
+
+    const std::vector<int64_t> eos = {5};
+    const std::vector<float> no_bias;
+    const int64_t ru_prompt[] = {1};
+    const int64_t en_prompt[] = {0};
+    int emit_a = 0, a = 0, calls = 0;
+
+    ScriptGuard g;
+    g.begin(CommonOptions::ScriptFilter::ban_latin, &sv, ru_prompt, 1);
+    check(g.on && !g.hard_ban && g.banned_mask == kScriptLatin, "ban-latin guards Latin only when the user turn is Cyrillic");
+
+    // auto never guards Latin
+    g.begin(CommonOptions::ScriptFilter::auto_mode, &sv, ru_prompt, 1);
+    check((g.banned_mask & kScriptLatin) == 0, "auto leaves Latin out of the guarded set");
+
+    // A plain Latin word is resampled to a non-Latin token.
+    g.begin(CommonOptions::ScriptFilter::ban_latin, &sv, ru_prompt, 1);
+    int32_t out1[] = {0};
+    emit_a = 0; a = 0; calls = 0;
+    g.check_window(&sv, out1, 0, emit_a, a, 1, eos, no_bias,
+                   [&](int, const std::vector<float>&, int32_t& t) { ++calls; t = 1; return true; });
+    check(calls == 1 && out1[0] == 1, "plain Latin word is resampled");
+
+    // Fenced code: Latin inside the fence is kept; Latin after the closing fence is resampled.
+    g.begin(CommonOptions::ScriptFilter::ban_latin, &sv, ru_prompt, 1);
+    int32_t out2[] = {4, 0, 3, 0};  // ```json, hello, ```, hello
+    emit_a = 3; a = 3; calls = 0;
+    g.check_window(&sv, out2, 0, emit_a, a, 4, eos, no_bias,
+                   [&](int, const std::vector<float>&, int32_t& t) { ++calls; t = 1; return true; });
+    check(calls == 1 && out2[1] == 0 && out2[3] == 1, "Latin inside a fence is kept; after the fence it is resampled");
+
+    // Inline code span: the same with one backtick each way.
+    g.begin(CommonOptions::ScriptFilter::ban_latin, &sv, ru_prompt, 1);
+    int32_t out3[] = {2, 0, 2, 0};  // `, hello, `, hello
+    emit_a = 3; a = 3; calls = 0;
+    g.check_window(&sv, out3, 0, emit_a, a, 4, eos, no_bias,
+                   [&](int, const std::vector<float>&, int32_t& t) { ++calls; t = 1; return true; });
+    check(calls == 1 && out3[1] == 0 && out3[3] == 1, "Latin inside inline code is kept; outside it is resampled");
+
+    // A last user turn with Latin turns the mode off; Latin only in the system turn does not.
+    g.begin(CommonOptions::ScriptFilter::ban_latin, &sv, en_prompt, 1);
+    check(!g.on, "ban-latin is off when the last user turn has Latin");
+    g.begin(CommonOptions::ScriptFilter::ban_latin, &sv, ru_prompt, 1, kScriptLatin);
+    check(g.on, "Latin in the system turn does not turn ban-latin off");
+}
+
 }  // namespace
 
 int main() {
@@ -380,6 +444,7 @@ int main() {
     test_split_prompt();
     test_decode_pack_bytes();
     test_vocab_and_guard();
+    test_ban_latin();
     if (g_fail == 0) std::printf("script_guard_test: all passed\n");
     return g_fail == 0 ? 0 : 1;
 }

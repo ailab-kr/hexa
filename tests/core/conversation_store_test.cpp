@@ -16,6 +16,10 @@
 
 using namespace conversation_store_test;
 
+namespace conversation_store_test {
+void xxh64_and_parallel_hash_parity();
+}  // namespace conversation_store_test
+
 
 // The test's operator new: one allocation of `fail_new_of` bytes fails (0: none), or of up to kFailSlack bytes more,
 // which a standard library may add to align a large block.  Its delete frees through a pointer, which the compiler
@@ -39,6 +43,7 @@ void operator delete(void* p, std::size_t) noexcept { release(p); }
 static void write_cases(const std::string& dir, uint64_t id) {
     written_from_source(dir + "-source", id);
     the_writers_are_told_apart(dir + "-tellers", id);
+    cleared_store(dir + "-cleared", id);
     failed_write_keeps_stored(dir + "-failed", id);
     index_before_name(dir + "-index", id);
     stale_match(dir + "-stale", id);
@@ -46,14 +51,17 @@ static void write_cases(const std::string& dir, uint64_t id) {
     written_within_budget(dir + "-budget", id);
     same_name_again(dir + "-again", id);
     interrupted_write(dir + "-interrupted", id);
+    xxh64_and_parallel_hash_parity();
     write_within_a_write(dir + "-within", id);
 }
 
 // Running the executable directly still exercises both suites. CTest isolates the
 // repeated failed writes so timeouts identify which part of the disk test stalled.
 int main(int argc, char** argv) {
-    const std::string dir = basalt::platform::temp_dir() + "/basalt-store-test-" +
-                            std::to_string((long long) basalt::platform::process_id());
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("basalt-store-test-" + std::to_string((long long) basalt::platform::process_id()));
+    const auto utf8_path = path.u8string();
+    const std::string dir(utf8_path.begin(), utf8_path.end());
     const uint64_t id = 42;
     if (argc == 2 && std::strcmp(argv[1], "--writes") == 0) {
         write_cases(dir, id);
