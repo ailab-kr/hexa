@@ -7,8 +7,9 @@ adds the [auto-ko filter](multilingual.md#reduce-stray-latin-words-in-korean-pro
 It reduces stray Latin words while keeping acronyms such as TV and SNS.
 Keep `auto` for translation, code or exact spelling of foreign names.
 
-For faster first text on short questions, see the [optional thinking cap](qwen4-short-ko.md).
-It changes the tradeoff between generation speed and visible delivery.
+The preset also [caps thinking at 96 tokens](qwen4-short-ko.md) on short
+Korean questions for faster first text and delivery. The measurements on
+this page predate the cap. Add `--short-ko-budget-tokens 0` to repeat them.
 
 On WSL2, [compare model file locations](qwen4-wsl-storage.md) across
 server restarts before choosing where to store the pack.
@@ -34,11 +35,12 @@ cp docs/configuration/qwen4-35b-5070ti-384k-prose.json models/
 bin/basalt serve --config models/qwen4-35b-5070ti-384k-prose.json
 ```
 
-Compared with 384K Chat, the preset changes four settings.
+Compared with 384K Chat, the preset changes five settings.
 
 | Setting | Chat | Prose | Effect |
 | --- | --- | --- | --- |
 | `script-filter` | `auto` | `auto-ko` | Soft redraw for Latin word pieces in a Hangul reply after thinking |
+| `short-ko-budget-tokens` | 0 | 96 | Limit thinking on [short Korean questions](configuration/sampling.md#short-korean-chat) at low effort |
 | `conversation-cache-min-tokens` | 256 | 8192 | Skip parking short conversations. Returning to one may require reading it again |
 | `kv_replay_mib` in `engine.exp` | automatic | 640 | Pin the starting memory budget before deducting the reserve |
 | `vram-reserve-mib` | 480 | 416 | Leave 224 MiB in the plan after the reserve, with less spare VRAM for other work |

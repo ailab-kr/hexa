@@ -8,6 +8,7 @@
       "max-context": 393216,
       "drafter": "dflash2",
       "reasoning-effort": "low",
+      "short-ko-budget-tokens": 96,
       "gpu": "0",
       "script-filter": "auto-ko",
       "temperature": 0,

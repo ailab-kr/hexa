@@ -1,18 +1,17 @@
 # Short Korean chat on one RTX 5070 Ti
 
-For low-effort Korean chat, try the optional thinking cap with
-[384K Prose](qwen4-korean-prose.md#setup) after checking its 640 MiB
-startup budget. From the repository root, with the JSON next to the model,
-run one server with the following command.
+[384K Prose](qwen4-korean-prose.md#setup) caps thinking at 96 tokens on
+short Korean questions at low effort. To turn the cap off, run the server
+from the repository root with the following command.
 
 ```sh
-bin/basalt serve --config models/qwen4-35b-5070ti-384k-prose.json --short-ko-budget-tokens 96
+bin/basalt serve --config models/qwen4-35b-5070ti-384k-prose.json --short-ko-budget-tokens 0
 ```
 
-Alternatively, set `"short-ko-budget-tokens": 96` in the model entry.
-Omit the setting to return to Prose. The [eligibility rules](configuration/sampling.md#short-korean-chat)
+Alternatively, remove `"short-ko-budget-tokens"` from the model entry.
+Other presets leave the cap off. The [eligibility rules](configuration/sampling.md#short-korean-chat)
 cover the last user message. A short prompt can still need substantial
-reasoning. Leave the option off for demanding work. A caller can supply
+reasoning. Turn the cap off for demanding work. A caller can supply
 an explicit reasoning budget to override it.
 
 ## What changed
@@ -40,7 +39,8 @@ individually. None reached both
 
 ## App measurements
 
-Each row started a fresh server. Base used unchanged 384K Prose.
+Each row started a fresh server. Base used 384K Prose as it was then,
+without a cap.
 Route added only the 96-token cap. Both used the same native build
 (`b503513b`, SHA-256 `82dee65dc6ead6000318d9bd2b924ecab343c66fb86b1031aad76f54ee3682a3`)
 and Python server at `03dcf61d`. We used one 16 GB RTX 5070 Ti at 300 W,
@@ -70,6 +70,37 @@ means the normal policy. The 96-token cap can incur wrap-up tokens.
 The [remaining columns and scores](qwen4-korean-replay.md#validation-in-quantumai)
 follow the earlier benchmark. Replaying the full request stream requires
 the local fixtures.
+
+## Scored answers
+
+We compared four thinking policies on 168 generated Korean questions with
+known answers and 20 open-ended chats. The questions cover arithmetic,
+dates, tables, ordering, Python output, word problems, facts, spelling
+and format rules. Each question ran once per policy and each chat twice,
+at temperature 0 and seed 97. The server ran on the same GPU with the
+Prose settings except an 8,192-token context and 20 CPU workers. We called
+Chat Completions directly, so these rates exclude the app.
+
+Here every request carried the cap, including the 120 questions the short
+Korean rule would leave uncapped. "Eligible" counts the 48 it selects.
+All 20 chats are eligible.
+
+| Policy | Eligible /48 | Other /120 | Chat delivered (tok/s) | Chat median first text (ms) | Chat reasoning (%) | Chats with Han characters /20 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Low effort, no cap | 48 | 119 | 178.6 | 838 | 29.7 | 0 |
+| 96 tokens | 48 | 117 | 217.4 | 381 | 13.5 | 0 |
+| 48 tokens | 48 | 118 | 233.6 | 216 | 8.9 | 4 |
+| Reasoning off | 46 | 116 | 259.5 | 65 | 0.2 | 1 |
+
+The two answers lost at 96 tokens were an ordering puzzle and a recursive
+function. The rule selects neither. A 48-token cap was faster but put Han
+characters into four chats. Turning reasoning off lost six answers and
+gained one, and one reply ran to the output limit without an answer.
+
+Only 16 of the 48 eligible questions used more than 96 thinking tokens
+without a cap, so this is a small test of harder short questions. Chat
+answers were not graded for content. The 96-token replies were 6% shorter
+in visible tokens.
 
 ## Quality and limits
 
