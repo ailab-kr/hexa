@@ -334,6 +334,7 @@ class EngineBatch:
                                     self._shorter_waiting(size())):
                                 self._send(f"BYIELD {slot}")
                                 asked = True
+                        before_admission = self.last
                         for x in self._control(cancel, pending.append, idle=ask_yield, prompt_len=size()):
                             if pending:
                                 sync_resume(admit0)
@@ -382,6 +383,11 @@ class EngineBatch:
                         if not yielded_here:
                             sync_resume(admit0)
                         self._note_first_reused(first, last0)
+                        # BADM 1 already emitted token one. BDONE replaces DONE's counters
+                        # and reports only slot windows. BADM 2 has no admission token.
+                        if (cont and not self._ctl_result[2] and self.last is not before_admission
+                                and isinstance(self.last, dict)):
+                            carry[2] += self.last.get("windows") or 0
                         phase = "slot" if cont else "none"
                         while pending:
                             t = pending.pop(0)

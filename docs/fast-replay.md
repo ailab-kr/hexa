@@ -134,15 +134,16 @@ file path. The client reads only records appended during this run.
 python -m tools.measure_visible_latency --port 8080 --count 1 --draft-log /tmp/draft.log --report report.json
 ```
 
-Use an idle server, with one engine pass per request, no tools and at most one
-initial reasoning block. Keep the log open throughout the run. The client
+Use an idle server with no tools and at most one initial reasoning block.
+A reply may span two engine passes if the server supplies the
+[per-pass counts](evaluation.md#measure-visible-output-and-draft-acceptance). Keep the log open throughout the run. The client
 checks per-request totals against server usage and rejects mismatches. The log
 has no request IDs, so unrelated traffic with identical counts can go undetected.
 
 In `draft_phases`, compare `answer` with `reasoning`. Acceptance is total
 accepted drafts divided by total offered. A phase without proposals has a null
 rate. Windows spanning the transition and final windows (which may contain
-EOS) have separate buckets. The first window counts only the generated token
+EOS) have separate buckets. The first window of each pass counts only the generated token
 after any forced prompt rows. Mean window time sums the three native timing
 fields per window. Use visible answer tokens and end-to-end time to measure
 delivery speed. Window timing alone omits application overhead.

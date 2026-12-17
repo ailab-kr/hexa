@@ -9,7 +9,7 @@ from statistics import median
 from time import perf_counter
 from urllib.request import Request, urlopen
 
-from tools.draft_phases import draft_phases
+from tools.draft_phases import decode_split, draft_phases
 from tools.evaluate_exact import fixtures, request_options
 
 
@@ -41,7 +41,7 @@ def read_stream(lines, start, phases=None, tokenizer=None):
             if phases is not None:
                 timings = event["response"].get("timings") or {}
                 keys = ("prompt_ms", "predicted_ms", "cache_n", "prompt_n", "predicted_n",
-                        "decode_windows", "decode_window_tokens", "draft_n", "draft_n_accepted")
+                        "decode_windows", "decode_window_tokens", "decode_pass_tokens", "draft_n", "draft_n_accepted")
                 phases["timings"] = {k: timings[k] for k in keys if k in timings}
                 usage = event["response"].get("usage") or {}
                 details = usage.get("output_tokens_details") or {}
@@ -73,9 +73,18 @@ def serial_metrics(rows):
         result["visible_tps"] = 1000 * sum(r["visible_tokens"] for r in rows) / sum(r["done_ms"] for r in rows)
     if counts(timings, "predicted_n", 1):
         generated = sum(t["predicted_n"] for t in timings)
-        if (counts(timings, "decode_windows", 1) and counts(timings, "decode_window_tokens", 1)
-                and all(t["decode_windows"] <= t["decode_window_tokens"] == t["predicted_n"] for t in timings)):
-            result["tokens_per_window"] = generated / sum(t["decode_windows"] for t in timings)
+        if counts(timings, "decode_windows", 1) and counts(timings, "decode_window_tokens", 1):
+            try:
+                gaps = [decode_split(t, r.get("reasoning_tokens"))[1] for t, r in zip(timings, rows)]
+            except ValueError:
+                pass  # Invalid split metadata. Strict draft-log reconciliation reports the reason.
+            else:
+                if all(t["decode_windows"] <= t["decode_window_tokens"] == t["predicted_n"] - gap
+                       for t, gap in zip(timings, gaps)):
+                    decoded = generated - sum(gaps)
+                    result["tokens_per_window"] = decoded / sum(t["decode_windows"] for t in timings)
+                    if any(gaps) and times(timings, "predicted_ms"):
+                        result["decoded_tps"] = 1000 * decoded / sum(t["predicted_ms"] for t in timings)
         if times(timings, "predicted_ms"):
             result["generated_tps"] = 1000 * generated / sum(t["predicted_ms"] for t in timings)
         if counts(rows, "reasoning_tokens") and all(

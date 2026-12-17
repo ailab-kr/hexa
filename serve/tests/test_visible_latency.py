@@ -41,6 +41,24 @@ class VisibleLatencyTests(unittest.TestCase):
         self.assertEqual((phases["visible_tokens"], phases["reasoning_tokens"]), (3, 7))
         self.assertNotIn("private", str(phases))
 
+    def test_two_pass_metrics_exclude_inserted_tokens(self):
+        phases = {}
+        t = dict(predicted_n=18, predicted_ms=100, decode_window_tokens=7,
+                 decode_pass_tokens=[3, 4], decode_windows=5)
+        lines = [event("output_text.delta", delta="ok"),
+                 event("completed", response={"status": "completed", "timings": t,
+                                              "usage": {"output_tokens_details": {"reasoning_tokens": 14}}})]
+        read_stream(lines, 0, phases)
+        other = dict(reasoning_tokens=0, timings=dict(predicted_n=3, predicted_ms=100,
+                                                     decode_windows=2, decode_window_tokens=3))
+        m = serial_metrics([phases, other])
+        self.assertEqual(m["tokens_per_window"], 10 / 7)
+        self.assertEqual(m["decoded_tps"], 50)
+        self.assertEqual(m["generated_tps"], 105)
+        phases["reasoning_tokens"] = 13
+        self.assertNotIn("tokens_per_window", serial_metrics([phases, other]))
+        self.assertNotIn("decoded_tps", serial_metrics([phases, other]))
+
     def test_serial_rates_require_all_samples_and_use_totals(self):
         a = dict(visible_tokens=10, done_ms=250, reasoning_tokens=5,
                  timings=dict(predicted_n=20, predicted_ms=100, draft_n=10, draft_n_accepted=8))

@@ -60,7 +60,7 @@ class CachingThinkingEngine(ThinkingEngine):
                 n += 1
                 yield t
         finally:
-            self.last = {"generated": n, "prompt_tokens": len(ids), "prompt_ms": 40.0, "decode_ms": 20.0 * n,
+            self.last = {"windows": n, "generated": n, "prompt_tokens": len(ids), "prompt_ms": 40.0, "decode_ms": 20.0 * n,
                          "finish": "stop", "reused": min(reused, len(ids)), "hits": 9, "lookups": 10}
 
 
@@ -260,6 +260,10 @@ class ThinkingBudget(unittest.TestCase):
         self.assertEqual(len(self.engine.prompts), 2)               # the second pass extends the first
         self.assertEqual(b["usage"]["prompt_tokens_details"]["cached_tokens"], CachingThinkingEngine.FIRST)
         self.assertEqual(b["timings"]["cache_n"], CachingThinkingEngine.FIRST)
+        first, second = b["timings"]["decode_pass_tokens"]
+        self.assertEqual(first, 20)
+        self.assertGreater(second, 0)
+        self.assertEqual(first + second, b["timings"]["decode_window_tokens"])
         self.assertEqual(b["timings"]["prompt_n"] + b["timings"]["cache_n"], b["usage"]["prompt_tokens"])
 
     def test_prompt_time_of_a_wrapped_up_request_comes_from_its_first_pass(self):

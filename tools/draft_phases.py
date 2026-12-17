@@ -44,6 +44,8 @@ def _width_stats(width, counts):
 def _stats(counts, widths):
     windows = counts["windows"]
     offered = counts["offered"]
+    neural = offered - counts["other_offered"]
+    hits = counts["accepted"] - counts["other_accepted"]
     eligible = counts["eligible"]
     single = counts["no_offer"] + counts["rejected"]
     second_checked = counts["one"] - counts["second_skipped"]
@@ -53,9 +55,12 @@ def _stats(counts, widths):
                 mean_window_ms=counts["ms"] / windows if windows else None,
                 mean_pre_verify_ms=counts["pre_ms"] / windows if windows else None,
                 mean_verify_ms=counts["verify_ms"] / windows if windows else None,
+                verify_ms_per_emitted_token=counts["verify_ms"] / counts["emitted"] if counts["emitted"] else None,
                 mean_post_verify_ms=counts["post_ms"] / windows if windows else None,
                 verify_time_fraction=counts["verify_ms"] / counts["ms"] if counts["ms"] else None,
                 lookup_or_grammar_windows=counts["other"],
+                neural_offered=neural, neural_accepted=hits,
+                neural_acceptance=hits / neural if neural else None,
                 eligible_by_width=[_width_stats(w, widths[w]) for w in sorted(widths)],
                 prefix=dict(eligible_windows=eligible, no_offer_windows=counts["no_offer"],
                             first_rejected_windows=counts["rejected"],
@@ -70,8 +75,26 @@ def _stats(counts, widths):
                             if counts["eligible_ms"] else None))
 
 
+def decode_split(t, reasoning):
+    """Return first-pass length and server-inserted token count for a serial reasoning/answer pair."""
+    if "decode_pass_tokens" not in t:
+        return None, 0
+    passes = t["decode_pass_tokens"]
+    if (not isinstance(passes, list) or len(passes) != 2
+            or any(type(v) is not int or v <= 0 for v in passes)
+            or any(type(t.get(k)) is not int for k in ("predicted_n", "decode_window_tokens", "decode_windows"))
+            or t["decode_window_tokens"] != sum(passes) or not 2 <= t["decode_windows"] <= sum(passes)
+            or type(reasoning) is not int or not 0 <= reasoning < t["predicted_n"]):
+        raise ValueError("invalid decode pass counts")
+    # Only subtract an inserted close if the gap ends exactly at the reasoning boundary.
+    inserted = t["predicted_n"] - sum(passes)
+    if inserted < 0 or (inserted and reasoning != passes[0] + inserted):
+        raise ValueError("unexpected tokens between passes")
+    return passes[0], inserted
+
+
 def draft_phases(rows, lines):
-    """One initial reasoning block and one answer, no tools, one engine pass per row.
+    """One initial reasoning block and one answer, no tools, one pass or an explicit two-pass split.
 
     A window is indivisible. Isolate the end (which may include EOS) and any
     window spanning the reasoning boundary. Never estimate a split from time.
@@ -80,13 +103,25 @@ def draft_phases(rows, lines):
     widths = {name: defaultdict(Counter) for name in totals}
     if not rows:
         raise ValueError("no requests")
-    for row, block in zip(rows, _blocks(lines), strict=True):
+    blocks = iter(_blocks(lines))
+    for row in rows:
+        block = next(blocks, None)
         t = row.get("timings") or {}
         r = row.get("reasoning_tokens")
         n, offered, accepted = (t.get(k) for k in ("predicted_n", "draft_n", "draft_n_accepted"))
         if (not block or any(type(v) is not int or v < 0 for v in (r, n, offered, accepted))
                 or r >= n or accepted > offered):
             raise ValueError("incomplete or invalid usage for draft log")
+        first_tokens, inserted = decode_split(t, r)
+        n -= inserted
+        r -= inserted
+        restart = None
+        if first_tokens is not None:
+            second = next(blocks, None)
+            if not second:
+                raise ValueError("missing second decode pass")
+            restart = len(block)
+            block.extend(second)
         if "decode_windows" in t and (type(t["decode_windows"]) is not int or len(block) != t["decode_windows"]):
             raise ValueError("window count mismatch")
         if "decode_window_tokens" in t and (type(t["decode_window_tokens"]) is not int or t["decode_window_tokens"] != n):
@@ -94,13 +129,15 @@ def draft_phases(rows, lines):
         pos = drafts = hits = 0
         for j, (width, a, other, pre, verify, post) in enumerate(block):
             ms = pre + verify + post
-            if j == 0:
+            if j == restart and pos != first_tokens:
+                raise ValueError("first decode pass length mismatch")
+            if j == 0 or j == restart:
                 # All first-window rows except the last are forced prompt rows.
                 if a != width - 1:
                     raise ValueError("unexpected prompt rows")
                 width, a = 1, 0
             end = pos + a + 1
-            if j + 1 == len(block):
+            if j + 1 in (restart, len(block)):
                 name = "terminal"
             elif end <= r:
                 name = "reasoning"
@@ -111,9 +148,10 @@ def draft_phases(rows, lines):
             for phase in (name, "all"):
                 bucket = totals[phase]
                 bucket.update(windows=1, emitted=end - pos, offered=width - 1, accepted=a, ms=ms, other=other,
+                              other_offered=other * (width - 1), other_accepted=other * a,
                               pre_ms=pre, verify_ms=verify, post_ms=post)
                 # Only compare ordinary decoding windows entirely inside one phase.
-                if j and name in ("reasoning", "answer"):
+                if j and j != restart and name in ("reasoning", "answer"):
                     widths[phase][width].update(windows=1, accepted=a, one=a >= 1, verify_ms=verify, ms=ms)
                     bucket.update(eligible=1, eligible_ms=ms, no_offer=width == 1,
                                   rejected=width > 1 and a == 0, one=a >= 1, two=a >= 2,
@@ -124,4 +162,6 @@ def draft_phases(rows, lines):
             hits += a
         if (pos, drafts, hits) != (n, offered, accepted):
             raise ValueError("draft log and usage differ, check for extra requests, passes or truncated windows")
+    if next(blocks, None) is not None:
+        raise ValueError("extra decode pass")
     return {k: _stats(v, widths[k]) for k, v in totals.items()}

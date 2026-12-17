@@ -25,6 +25,8 @@ C 5 5 7 100
         self.assertEqual((m["boundary"]["accepted"], m["boundary"]["offered"]), (2, 3))
         self.assertEqual(m["answer"]["lookup_or_grammar_windows"], 1)
         self.assertEqual(m["answer"]["acceptance"], 1)
+        self.assertIsNone(m["answer"]["neural_acceptance"])
+        self.assertEqual(m["all"]["neural_acceptance"], 3 / 7)
         self.assertEqual(m["terminal"]["acceptance"], 0)
         self.assertEqual(m["all"]["tokens_per_window"], 1.8)
         self.assertEqual(m["all"]["acceptance"], 0.5)
@@ -133,3 +135,26 @@ W 3 2 0 0 0 1
                     self.log.replace("4 2 0", "4 4 0"), self.log.replace("3 0 0", "3 0 7")):
             with self.assertRaises(ValueError):
                 draft_phases([self.row()], log.splitlines())
+
+    def test_two_pass_decode_and_server_close(self):
+        log = ["R", "W 2 1 0 0 1 0", "W 2 1 0 0 2 0",
+               "R", "W 3 2 0 0 3 0", "W 2 1 0 0 4 0", "W 1 0 0 0 4 0"]
+        row = self.row(14, predicted_n=18, decode_pass_tokens=[3, 4], decode_window_tokens=7,
+                       draft_n=2, draft_n_accepted=2)
+        split = self.row(1, predicted_n=7, decode_pass_tokens=[3, 4], decode_window_tokens=7,
+                         draft_n=2, draft_n_accepted=2)
+        m = draft_phases([row, split], log * 2)
+        self.assertEqual(m["all"]["emitted"], 14)
+        self.assertEqual(m["all"]["verify_ms_per_emitted_token"], 2)
+        self.assertEqual(m["terminal"]["windows"], 4)
+        self.assertEqual(m["answer"]["prefix"]["eligible_windows"], 2)
+        self.assertEqual(m["all"]["offered"], 4)
+        self.assertIsNone(m["boundary"]["verify_ms_per_emitted_token"])
+        for counts in (None, [True, 6], [3.0, 4], [0, 7], [3, 3], [3], [3, 4, 5], [4, 3], [3, 5]):
+            with self.subTest(counts=counts), self.assertRaises(ValueError):
+                draft_phases([dict(split, timings=dict(split["timings"], decode_pass_tokens=counts))], log)
+        for bad in (log[:3], log + ["R"], log[:4] + ["W 3 1 0 0 3 0"] + log[5:]):
+            with self.assertRaises(ValueError):
+                draft_phases([row], bad)
+        with self.assertRaises(ValueError):
+            draft_phases([dict(row, reasoning_tokens=13)], log)

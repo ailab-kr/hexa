@@ -166,6 +166,13 @@ class ParallelSlots(test_parallel.ParallelCase):
         timings, = self.timed_chats(["only LONGREPLY"])
         self.assertEqual((timings["decode_window_tokens"], timings["decode_windows"]), (55, 19))
 
+    def test_slot_includes_the_admission_window(self):
+        self.start(2, multi=3, counts=True, windows=True, slot_cache=True, continuous=True)
+        self.chat("LONGREPLY please", max_tokens=200)
+        # DONE makes token one. BDONE reports only the 18 subsequent three-token windows.
+        t = self.svc.last_timings
+        self.assertEqual((t["decode_window_tokens"], t["decode_windows"]), (55, 19))
+
     def test_dl_is_the_engines_windows_in_the_slots(self):
         # two requests decoding together: each one's windows are its own, over its solo and slot runs
         self.start(2, multi=3, counts=True, windows=True)

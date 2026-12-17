@@ -334,20 +334,31 @@ The report records the tokenizer SHA-256. The `serial` rates use totals across t
   Time runs from the start of the HTTP request through the completion event, including
   prompt processing and reasoning. It excludes offline token counting and UI rendering.
 - `generated_tps` uses server generation tokens and decode time. `reasoning_fraction`
-  uses the reasoning count reported by the server.
+  uses the reasoning count reported by the server. Both include any reasoning close
+  inserted by the service. For a validated split with inserted tokens, `decoded_tps`
+  divides only the tokens decoded by the engine by the same decode time.
 - `draft_acceptance` divides accepted proposals by all proposals. Shorter proposals can
   raise this ratio while slowing delivery. Check both rates and exact answers together.
-- `tokens_per_window` divides total output tokens by total decode windows, including
-  reasoning. Each response must report matching output and window token counts.
-  With `--draft-log`, a mismatch fails the run.
+- `tokens_per_window` divides engine tokens by decode windows, including reasoning.
+  A two-pass response reports `timings.decode_pass_tokens` in pass order. Their sum
+  must equal `decode_window_tokens`. A gap to `predicted_n` is allowed only when
+  the first pass plus the gap exactly accounts for the reasoning tokens.
+  With `--draft-log`, mismatched counters, missing or extra passes fail the run.
 
 Pass `--draft-log PATH` to read the serial Qwen4 server's matching local log during the
-run. In `draft_phases.answer.prefix`, eligible windows exclude the initial, boundary
-and final windows. They include lookup and grammar proposals. A single-token window
+run. In `draft_phases.answer.prefix`, eligible windows exclude each pass's initial
+and final windows and any window crossing the reasoning boundary. They include lookup and grammar
+proposals. A single-token window
 either offered no draft or rejected the first proposal. The two fractions report
 their combined share of eligible windows and logged window time. The accepted counts
 are cumulative. A null fraction means its denominator was zero. The log cannot tell
 whether an unverified candidate would have matched.
+
+For a DFlash2 run, `neural_acceptance` divides `neural_accepted` by
+`neural_offered` after excluding windows marked as lookup or grammar.
+`verify_ms_per_emitted_token` divides total verification time by decoded
+tokens including the mandatory token of every window. It includes the
+cost of rejected drafts. See the [Korean app measurements](qwen4-draft-cost.md).
 
 Each phase also reports `mean_pre_verify_ms`, `mean_verify_ms` and
 `mean_post_verify_ms` over the same windows as `mean_window_ms`, including

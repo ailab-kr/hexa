@@ -18,7 +18,7 @@ class ServiceFinish:
             st.update(busy=True, phase="reading the prompt", prompt_tokens=len(ids),
                       generated=0, started=time.time(), first_token=None, tool=None, tail="",
                       path=path, prompt_ms=None, decode_ms=None, decoded=None, passes=None, windows=None,
-                      window_tokens=None,
+                      window_tokens=None, window_passes=0,
                       max_tokens=max_new, slot=None, reused=None, thread=threading.get_ident(),
                       api="anthropic" if path == "/v1/messages" else "openai",
                       model=getattr(self.request_ctx, "model", None) or self.model)
@@ -36,6 +36,9 @@ class ServiceFinish:
                 # the pass's windows as the engine counted them over all its runs (solo and slot)
                 st["windows"] = (st.get("windows") or 0) + run_last["windows"]
                 st["window_tokens"] = (st.get("window_tokens") or 0) + pass_tokens
+                st["window_passes"] = st.get("window_passes", 0) + 1
+                if st["window_passes"] == 1:
+                    st["first_pass_tokens"] = pass_tokens
                 counted_last = run_last
             if isinstance(run_last, dict) and run_last is not timed_last and run_last.get("decode_ms"):
                 # a request that took several passes (a thinking budget closed, answer now) decoded in all
@@ -145,6 +148,10 @@ class ServiceFinish:
         fresh = getattr(self.engine, "last", None)
         if fresh is not None and fresh is not before:      # a DONE line arrived for this request
             timings = request_timings(seen, n, last, windows=windows, window_tokens=window_tokens)
+            if timings and st.get("window_passes") == 2:
+                # Distinguish a resumed answer from a server-inserted reasoning close.
+                first = st["first_pass_tokens"]
+                timings["decode_pass_tokens"] = [first, window_tokens - first]
             self.last_timings = dict(timings, at=int(time.time())) if timings else None
         self.last_request_at = time.time()
         now = time.time()
