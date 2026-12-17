@@ -118,7 +118,19 @@ struct ScriptGuard {
         }
     }
 
+    /// Call once the window's picks are final, after the grammar's redraws too. Rebuilds the prose state from
+    /// `out[first .. last]`, the picks the window emits: a redrawn pick counts and a dropped one does not.
+    void settle_prose(const ScriptVocab& sv, const int32_t* out, int first, int last) {
+        if (!on || window_prose_ == Prose::off) return;
+        prose = window_prose_;
+        if (prose == Prose::hangul) banned_mask |= ScriptVocab::kLatinWord;
+        else banned_mask &= ~ScriptVocab::kLatinWord;
+        for (int i = first; i <= last; ++i) observe_prose(sv, out[i], sv.token_bits(out[i]));
+    }
+
 private:
+    Prose window_prose_ = Prose::off;   // the prose state before the window check_window saw last
+
     void observe_prose(const ScriptVocab& sv, int32_t tok, uint16_t bits) {
         if (prose != Prose::off) {
             if (prose == Prose::thinking) {
@@ -143,6 +155,7 @@ public:
     bool check_window(const ScriptVocab* sv, int32_t* out, int first, int& emit_a, int& a, int max_emit,
                       const std::vector<int64_t>& eos_ids, const std::vector<float>& req_bias,
                       ResampleFn&& resample) {
+        window_prose_ = prose;
         if (!on || banned_mask == 0 || sv == nullptr || sv->empty()) return true;
         const int limit = std::min(emit_a, max_emit - 1);
         int miss = -1;

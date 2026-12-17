@@ -365,9 +365,38 @@ void test_korean_prose() {
     start({0});
     g.resume_prose(sv, header, 2);   // header without a closer keeps thinking
     scan({0, 1}, -1);
+    // Redraws: the prose state follows the picks the window emits.
+    const auto window = [&](std::vector<int32_t> picks, int32_t redrawn, int last = -1) {
+        int a = (int) picks.size() - 1, emit = a, seen = -1;
+        check(g.check_window(&sv, picks.data(), 0, emit, a, 32, {}, {},
+              [&](int i, const std::vector<float>&, int32_t& token) { seen = i; token = redrawn; return true; }),
+              "check a window");
+        g.settle_prose(sv, picks.data(), 0, last < 0 ? emit : last);   // `last`: the grammar ended the window earlier
+        return seen;
+    };
+    start({0});
+    check(window({4, 0, 1}, 9) == 2, "a Latin word is drawn again");
+    check(window({1}, 3) == -1, "a redrawn backtick starts code");
+    start({0});
+    check(window({4, 5}, 0) == 1, "a Han pick is drawn again before any prose");
+    check(window({1}, 3) == 0, "a redrawn Hangul pick starts the prose");
+    start({0});
+    check(window({4, 0, 9}, 3, 1) == -1 && window({1}, 3) == 0, "a backtick the grammar dropped does not start code");
+    start({0});
+    check(window({4, 0}, 3, 0) == -1 && window({1}, 3) == -1, "Hangul the grammar dropped does not start the prose");
+    start({0});
+    check(window({4, 0, 9}, 3) == -1 && window({3}, 3) == -1 && window({1}, 3) == -1, "code stays code in later windows");
     sv.build(pieces, {});
     start({0});
     scan({4, 0, 1}, -1);
+
+    // Part of a character is no Latin letter. E3 85 | 82 is a Hangul letter split over two tokens.
+    sv.build({"한국어", "\xe3\x85", "\x82", "\xc3", "\xa9", "é", " word", "", "é\xe3\x85"}, {}, 7);
+    start({0});
+    g.resume_prose(sv, std::array<int64_t, 2>{7, 0}.data(), 2);
+    const auto b = sv.bias(g.banned_mask, false);
+    check((*b)[1] == 0 && (*b)[2] == 0 && (*b)[3] == 0 && (*b)[4] == 0, "partial characters carry no Latin penalty");
+    check((*b)[5] == -5 && (*b)[6] == -5 && (*b)[8] == -5, "whole Latin letters keep theirs");
 }
 
 }  // namespace

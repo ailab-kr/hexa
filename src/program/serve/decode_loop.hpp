@@ -213,6 +213,8 @@ Flow Request::decode_loop(B& b) {
                 scan_from = miss + 1;
             }
         }
+        if (ppl == nullptr && runtime_.script_vocab)
+            script_guard.settle_prose(*runtime_.script_vocab, outv.data(), e0, emit_a);
         if (req_logprobs >= 0 && ppl == nullptr && emit_a >= e0) {   // the picks are final: read their rows before the commit
             constexpr int S = basalt::kernels::kLogprobStride;
             lp_rows.resize((size_t) (emit_a + 1 - e0) * S);
