@@ -688,8 +688,10 @@ private:
     basalt::model::Result solo_draft_end(int32_t* ids, float* conf, int max_n, int& n);
     basalt::model::Result solo_bias(const float* bias);
     basalt::model::Result slot_bias(int b, const float* bias);
-    std::vector<std::vector<float>> slot_bias_;   ///< (turns) each slot's logit bias, empty: none
-    int bias_bound_ = -1;                         ///< the slot whose bias the verifier holds, -1: none set
+    std::vector<std::vector<float>> slot_bias_;   ///< each slot's logit bias, empty: none
+    std::vector<uint64_t> slot_bias_gen_;         ///< its contents' number: a batch verifier uploads a new one
+    uint64_t bias_gen_ = 0;                       ///< the last number given
+    int bias_bound_ = -1;                         ///< the slot whose bias the solo verifier holds, -1: none set
     bool bias_any_ = false;                       ///< some slot has had a bias
     int32_t solo_out[basalt::kernels::kVerifySegMaxT] = {};
     int solo_rows_ = 0, solo_T_ = 0;

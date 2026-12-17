@@ -506,11 +506,9 @@ Result Session::resample_row(int row, const uint32_t* allow_mask, const float* b
 
 
 Result Session::set_logit_bias(const float* bias) {
-    if (e_.turns) return e_.slot_bias(b_, bias);   // each slot's own bias, set before its window
-    if (solo_now()) return e_.solo_bias(bias);
-    // the verifier's bias is one for every row of a window, so a slot cannot take its own beside the others
-    if (bias != nullptr) return {Status::NotImplemented, "this model takes no logit_bias"};
-    return {};
+    // each slot keeps its own bias: its solo windows bind it to the solo verifier, its batch windows draw its rows with it
+    if (!e_.solo()) return e_.slot_bias(b_, bias);
+    return e_.solo_bias(bias);
 }
 
 // ---- the cells and the running state

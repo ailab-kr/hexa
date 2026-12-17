@@ -1,4 +1,4 @@
-"""logit_bias on Chat Completions: parsing, validation before streaming, and what reaches the engine."""
+"""logit_bias on Chat Completions and Responses: parsing, validation before streaming, and what reaches the engine."""
 from __future__ import annotations
 
 import json
@@ -63,6 +63,8 @@ class Parsing(unittest.TestCase):
             checked(req, SimpleNamespace(info={"context": 4096}))
         with self.assertRaisesRegex(ValueError, "beside other slots"):
             checked(req, SimpleNamespace(info={"context": 4096, "logit_bias": 10}, batch=2))
+        slots = SimpleNamespace(info={"context": 4096, "logit_bias": 10, "slot_bias": 1}, batch=2)
+        self.assertEqual(checked(req, slots), {5: 1.0})                  # each slot keeps its own bias
         self.assertEqual(checked(req, SimpleNamespace(info={"version": None})), {5: 1.0})   # not started: not judged
         self.assertEqual(checked(req, SimpleNamespace()), {5: 1.0})
         self.assertEqual(checked({}, SimpleNamespace(info={"context": 1}, batch=2)), {})
@@ -148,6 +150,26 @@ class Http(unittest.TestCase):
         code, _ = self.post("/v1/responses", input="hi", _logit_bias={"7": 99})
         self.assertEqual(code, 200)
         self.assertFalse(self.engine.requests[0][1].get(REQUEST_KEY))
+
+    def test_batched_slots_with_slot_bias(self):
+        # An engine running batch slots takes a bias only when it reports that each slot keeps its own.
+        self.engine.batch = 2
+        for slot_bias, want in ((None, 400), (1, 200)):
+            self.engine.info = {"context": 4096, "logit_bias": 300, **({"slot_bias": slot_bias} if slot_bias else {})}
+            for path, value in (("/v1/chat/completions", {"7": -3}), ("/v1/responses", {"7": -3}),
+                                ("/v1/responses", [[7, -3]])):
+                for stream in (False, True):
+                    with self.subTest(slot_bias=slot_bias, path=path, value=value, stream=stream):
+                        self.engine.requests.clear()
+                        code, body = self.post(path, input="hi", logit_bias=value, stream=stream)
+                        self.assertEqual(code, want, body)
+                        if want == 400:
+                            self.assertIn("beside other slots", body)
+                            self.assertEqual(self.engine.requests, [])
+                        else:
+                            sampling = self.engine.requests[0][1]
+                            self.assertEqual(sampling[REQUEST_KEY], {7: -3.0})
+                            self.assertIn(" logit_bias=7:-3", ProcessEngine.sampling_keys(sampling))
 
     def test_messages_does_not_forward_it(self):
         self.engine.requests.clear()

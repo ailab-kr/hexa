@@ -266,6 +266,10 @@ public:
     /// clears it.  Applies to this verifier's own sampling only: the drafter never sees it.  Call before set_sampling;
     /// copied to the final stage's device only when it changed.
     bool set_logit_bias(const std::vector<float>& bias, std::string& err);
+    /// A slot's token bias for its rows of the next batch windows (`n_vocab` floats, as set_logit_bias); null: the slot
+    /// draws without one.  `gen` names the contents: the same `gen` keeps the copy on the device, a new one uploads it.
+    /// Kept on the final stage, like the slot's sampling; the other slots' rows never read it.
+    bool set_slot_bias(int slot, const float* bias, uint64_t gen, std::string& err);
     /// Draws row `t` of the window just run again under optional packed allow bitmask `allow_mask` (`n_words` uint32_t
     /// words; bit 0 bans) and optional per-token `bias` (`n_vocab` floats, overriding the request's logit_bias for this
     /// draw when non-null), keeping penalties, filters and position draw. `pos0` is the window's first position; a
@@ -604,6 +608,16 @@ private:
     /// Instantiates a finished batch capture as the executable of a new key.
     bool instantiate_batch(cudaGraphExec_t& ex, cudaGraph_t graph, std::string& err, bool priority = false);
     std::vector<basalt::kernels::SamplerParams> slot_sp_;
+    struct SlotBias {
+        float* d = nullptr;   ///< the slot's bias on the device, n_vocab floats
+        uint64_t gen = 0;     ///< the contents d holds, 0: none
+        bool on = false;      ///< the slot's rows draw with it
+    };
+    std::vector<SlotBias> slot_bias_;
+    const float* slot_bias_of(int slot) const {
+        if (slot < 0 || (size_t) slot >= slot_bias_.size() || !slot_bias_[(size_t) slot].on) return nullptr;
+        return slot_bias_[(size_t) slot].d;
+    }
     std::vector<int32_t> slot_rope_off_;
     int32_t solo_rope_off_ = 0;
     /// The sampled slots' rows of the last batch window.  `sync` false queues the sampling and leaves the wait to the caller

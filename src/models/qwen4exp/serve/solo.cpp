@@ -173,7 +173,7 @@ Result Engine::solo_window(int b, const basalt::model::DecodeRequest& r) {
             return {Status::Error, "the penalty histories could not be staged"};
     }
     ver.set_history(hn > 0 ? d_hist : nullptr, hn);
-    if (turns && bias_any_ && bias_bound_ != b) {   // the slots share the verifier: its bias is the window's slot's
+    if (bias_any_ && bias_bound_ != b) {   // the slots share the solo verifier: its bias is the window's slot's
         static const std::vector<float> none;
         const std::vector<float>& v = (size_t) b < slot_bias_.size() ? slot_bias_[(size_t) b] : none;
         if (!ver.set_logit_bias(v, e)) return {Status::Error, e};
@@ -404,9 +404,13 @@ Result Engine::solo_draft_end(int32_t* ids, float* conf, int max_n, int& n) {
 }
 
 Result Engine::slot_bias(int b, const float* bias) {
-    if ((size_t) b >= slot_bias_.size()) slot_bias_.resize((size_t) b + 1);
+    if ((size_t) b >= slot_bias_.size()) {
+        slot_bias_.resize((size_t) b + 1);
+        slot_bias_gen_.resize((size_t) b + 1, 0);
+    }
     std::vector<float>& v = slot_bias_[(size_t) b];
     v.clear();
+    slot_bias_gen_[(size_t) b] = ++bias_gen_;
     if (bias != nullptr) {
         v.resize((size_t) n_vocab);
         if (cudaMemcpy(v.data(), bias, v.size() * sizeof(float), cudaMemcpyDefault) != cudaSuccess) {
