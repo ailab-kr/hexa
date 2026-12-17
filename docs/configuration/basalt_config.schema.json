@@ -103,6 +103,7 @@
     "reasoning-budget-tokens": {"type": ["string", "number"], "description": "Thinking budget for requests that name none. A request's own value wins."},
     "short-ko-budget-tokens": {"type": ["string", "number"], "description": "Optional reasoning cap for short, single-sentence Hangul chat with low effort. Explicit request budgets take precedence. See [scope and limits](sampling.md#short-korean-chat)."},
     "two-sentence-ko-budget-tokens": {"type": ["string", "number"], "description": "Optional reasoning cap for casual two-sentence Korean chat at low effort. See [scope and limits](sampling.md#short-korean-chat)."},
+    "adaptive-ko-budget": {"type": "boolean", "description": "Adjust the optional two-sentence Korean cap by request. See [rules and limitations](sampling.md#short-korean-chat)."},
     "thinking-loop-tokens": {"type": ["string", "number"], "description": "End thinking when one token repeats this many times in a row; `0` turns it off."},
     "answer-loop-tokens": {"type": ["string", "number"], "description": "Limit consecutive copies of a token or token pair in an answer. Each token must contain a letter. Returns an incomplete reply. Disabled by default."},
     "thinking-max-codeblocks": {"type": ["string", "number"], "description": "End thinking once it completes this many fenced code blocks (` ``` `); `0` turns it off (e.g. `6` to `8`)."},

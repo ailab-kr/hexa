@@ -62,6 +62,17 @@ It cannot infer difficulty or guarantee the quality of an answer.
 To disable the two-sentence rule, set it to zero. A single-sentence
 cap is independent.
 
+With `--adaptive-ko-budget` (off by default), an eligible two-sentence
+turn uses half the two-sentence cap, rounded down with a minimum of
+one token. Explanations, comparisons, quantities, plans and negative
+constraints that match the Korean keyword rules keep the full cap.
+Notices, invitations, language work and exact-answer cues bypass the adaptive cap. The
+single-sentence cap, a smaller global limit and explicit request
+budgets retain their usual behavior. The switch alone has no effect.
+On Qwen4 a capped adaptive turn uses a Korean thinking close when it
+fits the existing token reservation. Other dialects keep their close.
+See [app results and limitations](../qwen4-adaptive-ko.md).
+
 This is a heuristic for interactive chat. Even a short question can require
 extended reasoning. Keep the cap off for difficult tasks. The budget closes
 thinking and can add wrap-up tokens. The total output limit is unchanged.

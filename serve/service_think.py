@@ -90,7 +90,7 @@ class ServiceThink:
         return max_new, cap, budget, budget_ready
 
     def _continuation(self, *, ended_thinking, wrap, resumed, quoted, force, room_left, parser, tail, n, thought,
-                      thinking_n, looped, asked, reopened, loop_reason, run_n, marker):
+                      thinking_n, looped, asked, reopened, loop_reason, run_n, marker, adaptive_ko=False):
         """The token ids a pass that stopped early goes on with: the thinking closed (the turn ended in it, the budget
         or a loop or answer now wrapped it up), nothing (the pass stopped at a split tag or character), a quoted
         marker, or the forced call's opening. The next prompt extends this one, so the engine keeps its prefix.
@@ -112,6 +112,12 @@ class ServiceThink:
         elif wrap:
             close = self.dialect.reasoning_close if looped or asked else \
                 (self.dialect.reasoning_wrap_up or self.dialect.reasoning_close)
+
+            if adaptive_ko and not (looped or asked) and self.dialect.korean_wrap_up:
+                # Keep the ordinary reservation valid even with a custom tokenizer.
+                local = self.dialect.korean_wrap_up
+                if len(self.tok.encode(local + self.dialect.answer_lead, parse_special=True)) <= self.wrap_up_cost():
+                    close = local
 
             def closing(text):
                 if self.dialect.thinks_in_blocks and force:

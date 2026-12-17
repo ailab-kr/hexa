@@ -128,6 +128,7 @@ class Qwen4(Qwen):
     name = "qwen4"
     uses_template_source = False
     reasoning_close = "</think>"
+    korean_wrap_up = "\n\n이제 자연스러운 한국어로 답하자.</think>"
     reasoning_wrap_up = "\n\nI have thought about this long enough; time to give my answer.</think>"
     effort_turn = ""
     marked_controls = MARKED

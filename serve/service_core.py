@@ -179,37 +179,46 @@ def _refuse_images(why: str):
     raise ValueError(why)
 
 
-def short_korean_chat(req: dict, default_effort: str | None, *, two_sentences: bool = False) -> bool:
-    """A conservative text-only fast path for a fresh Chat Completions or Responses turn."""
+def _korean_chat_text(req: dict, default_effort: str | None) -> str:
+    """Extract the final plain text from an eligible fresh, low-effort request."""
     reasoning = req.get("reasoning") or {}
     if not isinstance(reasoning, dict) or req.get("thinking") is not None:
-        return False
+        return ""
     if (req.get("reasoning_effort") or reasoning.get("effort") or default_effort) != "low":
-        return False
+        return ""
     if (req.get("previous_response_id") or req.get("conversation") or req.get("chat_template_kwargs")
             or req.get("response_format") or req.get("tool_choice") not in (None, "auto", "none")
             or req.get("text") or req.get("output_config")):
-        return False
+        return ""
     items = req.get("input", req.get("messages"))
     if isinstance(items, list) and items:
         # Clients can include earlier context messages. Exclude media and tool history.
         for item in items:
             if (not isinstance(item, dict) or item.get("role") not in ("system", "developer", "user")
                     or item.get("type", "message") != "message"):
-                return False
+                return ""
             parts = item.get("content")
             if isinstance(parts, list) and any(
                 not isinstance(part, dict) or part.get("type") not in ("input_text", "text") for part in parts
             ):
-                return False
+                return ""
         if items[-1].get("role") != "user":
-            return False
+            return ""
         items = items[-1].get("content")
         if isinstance(items, list) and len(items) == 1:
             items = items[0].get("text")
     if not isinstance(items, str) or len(items) > 128:
-        return False
-    text = items.strip()
+        return ""
+    return items.strip()
+
+
+def short_korean_chat(req: dict, default_effort: str | None, *, two_sentences: bool = False) -> bool:
+    """A conservative text-only fast path for a fresh Chat Completions or Responses turn."""
+    text = _korean_chat_text(req, default_effort)
+    return _matches_korean_chat(text, two_sentences)
+
+
+def _matches_korean_chat(text: str, two_sentences: bool) -> bool:
     if not two_sentences:
         return re.fullmatch(r"[가-힣][가-힣 ,]*[.?!]?", text) is not None
     # Only casual requests. Punctuation alone does not distinguish a story from a word problem.
@@ -219,6 +228,25 @@ def short_korean_chat(req: dict, default_effort: str | None, *, two_sentences: b
                  r"코드|프로그래|명령|실행|검색|분석|검증|진단|처방|투자|법률|계약|위험|응급", text):
         return False
     return re.search(r"(?:줘|주세요|줄래요?|부탁해요?|좋겠어|할까|을까|있어|싶어|궁금해요|까요)[.?!]?$", text) is not None
+
+
+def _two_sentence_budget(text: str, cap: int, adaptive: bool) -> int:
+    if not _matches_korean_chat(text, True):
+        return 0
+    if not adaptive:
+        return cap
+    # Notices can require missing facts (for instance a date). Leave them to the normal budget.
+    if re.search(r"공지|초대장|안내문|공고|보도 ?자료|고지서|안내장", text):
+        return 0
+    # Keep reasoning available for explicit language work and constrained answers.
+    if re.search(r"번역|외국어|영어|중국어|일본어|한자|영문|원문|그대로|정확히|답만|순서대로|띄어쓰기|"
+                 r"[가-힣]어로 |만 (?:[가-힣]+ ){0,2}(?:적어|말해|써|알려|답해)", text):
+        return 0
+    # Reserve the full allowance for explanations, plans, negative constraints and quantities.
+    if re.search(r"왜|이유|원리|차이|비교|장단점|설명|계획|단계|일정|목록|조건|절차|지 않|지 말|말고|제외|빼고|"
+                 r"하루|이틀|사흘|나흘|며칠|일주일|(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열) (?:시간|달|주|분|명|개|가지)", text):
+        return cap
+    return max(1, cap // 2)
 
 
 class ServiceCore:
@@ -417,6 +445,7 @@ class ServiceCore:
         self.vram_reserve = None                         # last POST /v1/vram reserve (None: the start's)
         self.short_ko_budget_tokens = 0
         self.two_sentence_ko_budget_tokens = 0
+        self.adaptive_ko_budget = False
         self.reasoning_budget_tokens = 0                 # default thinking budget (0: none)
         self.answer_room: str | int = "auto"             # answer reserve when thinking: "auto" or a fixed token count (0: none)
         self.reasoning_effort: str | None = None         # effort for a request that names none (None: the template's)
@@ -485,6 +514,11 @@ class ServiceCore:
         """The request's thinking budget in tokens, or None (0 or less: none); ValueError for a non-integer.
         Several fields: reasoning_budget_tokens, thinking_budget_tokens, llama.cpp's reasoning_budget (-1: no cap;
         0 also turns thinking off, see frontend.llama_budget), then Anthropic's thinking.budget_tokens."""
+        return self._budget_plan(req, use_default=use_default)[0]
+
+    def _budget_plan(self, req, *, use_default: bool = True) -> tuple[int | None, bool]:
+        """Return the limit and whether this turn selected the adaptive Korean rule."""
+        adaptive = False
         req = req if isinstance(req, dict) else {}
         value = req.get("reasoning_budget_tokens")
         if value is None:                               # llama.cpp's name for the same budget
@@ -496,20 +530,24 @@ class ServiceCore:
             value = thinking.get("budget_tokens") if isinstance(thinking, dict) else None
         if value is None:
             value = self.reasoning_budget_tokens if use_default else None
-            cap = self.short_ko_budget_tokens
-            if use_default and cap and (not value or cap < value) and short_korean_chat(req, self.reasoning_effort):
-                value = cap
-            elif use_default and self.two_sentence_ko_budget_tokens:
-                cap = self.two_sentence_ko_budget_tokens
-                if (not value or cap < value) and short_korean_chat(req, self.reasoning_effort, two_sentences=True):
-                    value = cap
+            if use_default and (self.short_ko_budget_tokens or self.two_sentence_ko_budget_tokens):
+                text = _korean_chat_text(req, self.reasoning_effort)
+                cap = self.short_ko_budget_tokens
+                if cap and _matches_korean_chat(text, False):
+                    if not value or cap < value:
+                        value = cap
+                elif self.two_sentence_ko_budget_tokens:
+                    cap = _two_sentence_budget(text, self.two_sentence_ko_budget_tokens, self.adaptive_ko_budget)
+                    if cap and (not value or cap < value):
+                        value = cap
+                        adaptive = self.adaptive_ko_budget
         if value is None:
-            return None
+            return None, False
         if isinstance(value, float) and value.is_integer():
             value = int(value)
         if isinstance(value, bool) or not isinstance(value, int):
             raise ValueError(f"reasoning_budget_tokens: expected a whole number (0 = none), not {value!r}")
-        return value if value > 0 else None
+        return (value if value > 0 else None), adaptive
 
     def with_defaults(self, sampling):
         """The request's sampling with the server's defaults in the fields it leaves out. A greedy request

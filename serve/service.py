@@ -70,7 +70,7 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceTurn
             # thinking
             sampling = {**(sampling or {}), GRAMMAR_KEY: dict(
                 spec if isinstance(spec, dict) else {"kind": "text", "calls": bool(tools)}, think=False)}
-        budget = self.reasoning_budget(sampling) if thinking else None
+        budget, adaptive_ko = self._budget_plan(sampling) if thinking else (None, False)
         budget_asked = budget           # the request's own budget, before the answer room
         budget_req = sampling
         budget_ready = False
@@ -546,7 +546,7 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceTurn
                             ended_thinking=ended_thinking, wrap=wrap, resumed=resumed, quoted=quoted, force=force,
                             room_left=room_left, parser=parser, tail=tail, n=n, thought=thought, thinking_n=thinking_n,
                             looped=looped, asked=asked, reopened=reopened, loop_reason=loop_reason, run_n=watch.run_n,
-                            marker=marker)
+                            marker=marker, adaptive_ko=adaptive_ko)
                         if stop == "stop":
                             finish = "stop"
                             break

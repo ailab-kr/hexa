@@ -494,6 +494,7 @@ def build_model(a, cfg: dict, logs, multi: bool, known) -> Service:
     svc.min_free_vram_mib = a.min_free_vram_mib or 0
     svc.short_ko_budget_tokens = a.short_ko_budget_tokens
     svc.two_sentence_ko_budget_tokens = a.two_sentence_ko_budget_tokens
+    svc.adaptive_ko_budget = a.adaptive_ko_budget
     svc.reasoning_budget_tokens = a.reasoning_budget_tokens or 0
     svc.answer_room = a.answer_room
     svc.reasoning_effort = a.reasoning_effort

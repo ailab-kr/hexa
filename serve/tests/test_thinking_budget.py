@@ -154,6 +154,55 @@ class ThinkingBudget(unittest.TestCase):
         svc.reasoning_budget_tokens = 48
         self.assertEqual(svc.reasoning_budget({"input": q}), 48)
 
+    def test_adaptive_budget_is_bounded_and_opt_in(self):
+        svc = self.svc
+        svc.reasoning_effort = "low"
+        svc.adaptive_ko_budget = True
+        chat = {"input": "여행을 가고 싶어. 행선지를 추천해 줘."}
+        self.assertIsNone(svc.reasoning_budget(chat))
+        svc.two_sentence_ko_budget_tokens = 33
+        self.assertEqual(svc._budget_plan(chat), (16, True))
+        self.assertEqual(svc._budget_plan({"input": "비가 와. 구름이 생기는 원리를 설명해 줘."}), (33, True))
+        self.assertEqual(svc._budget_plan({"input": "내일 떠나. 사흘 동안의 여행을 준비해 줘."}), (33, True))
+        self.assertEqual(svc._budget_plan({"input": "편지를 쓸래. 무겁지 않게 인사해 줘."}), (33, True))
+        for text in ("장소가 바뀌었어. 공지를 만들어 줘.", "곧 모임이 있어. 초대장을 써 줘.",
+                     "편지를 받았어. 일본어로 번역해 주세요.", "말을 배워요. 한자만 알려 줘.",
+                     "한 가지 부탁이야. 정답만 알려 줘.", "어제 이야기야. 그대로 써 줘."):
+            self.assertIsNone(svc.reasoning_budget({"input": text}))
+        for key in ("reasoning_budget", "reasoning_budget_tokens", "thinking_budget_tokens"):
+            self.assertEqual(svc._budget_plan({**chat, key: 128}), (128, False))
+            self.assertEqual(svc._budget_plan({**chat, key: 0}), (None, False))
+        self.assertEqual(svc._budget_plan(chat, use_default=False), (None, False))
+        self.assertEqual(svc._budget_plan({**chat, "reasoning_effort": "high"}), (None, False))
+        svc.reasoning_budget_tokens = 8
+        self.assertEqual(svc._budget_plan(chat), (8, False))
+        svc.two_sentence_ko_budget_tokens = 1
+        self.assertEqual(svc._budget_plan(chat), (1, True))
+
+    def test_adaptive_budget_skips_exact_probes(self):
+        from tools.score_ko_budget import cases
+
+        self.svc.reasoning_effort = "low"
+        self.svc.adaptive_ko_budget = True
+        self.svc.two_sentence_ko_budget_tokens = 16
+        for case in cases():
+            with self.subTest(item=case["item"]):
+                self.assertIsNone(self.svc.reasoning_budget({"input": case["prompt"]}))
+
+    def test_adaptive_close_does_not_leak_to_explicit_budget(self):
+        svc = self.svc
+        svc.reasoning_effort = "low"
+        svc.two_sentence_ko_budget_tokens = 32
+        svc.adaptive_ko_budget = True
+        svc.dialect.korean_wrap_up = "한국어로.</think>\n\n"
+        for extra in ({}, {"reasoning_budget_tokens": 16}):
+            messages = [{"role": "user", "content": "여행을 가고 싶어. 행선지를 추천해 줘."}]
+            code, data = self.openai(messages=messages, **extra)
+            self.assertEqual(code, 200, data)
+            reply = data["choices"][0]["message"]
+            self.assertEqual("한국어로." in reply["reasoning_content"], not extra)
+            self.assertEqual(reply["content"], ThinkingEngine.ANSWER)
+
     def test_korean_budget_probe_routes(self):
         from tools.score_ko_budget import cases
 

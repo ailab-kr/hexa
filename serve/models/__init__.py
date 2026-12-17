@@ -22,6 +22,7 @@ class Dialect:
     uses_template_source = True             # template() reads the supplied Jinja source
     stop_texts: tuple[str, ...] = ()        # texts that end the model's turn
     reasoning_close = ""                    # closes thinking the model left open, or that repeats one token
+    korean_wrap_up = ""
     reasoning_wrap_up = ""                  # closes thinking that reached its budget: a short wrap-up, then the close
     answer_lead = ""                        # opens the next block after reasoning_close when no tool call is forced
     reasoning_ban = ""                      # token text banned via logit_bias after a forced close so thinking cannot reopen
