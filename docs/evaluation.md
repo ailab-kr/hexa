@@ -379,6 +379,13 @@ drafts by all offers. Both are null at width one. Compare `tokens_per_window`
 and `mean_window_ms` as well. Width selection depends on the request and the
 drafter's confidence, so differences across widths do not isolate kernel costs.
 
+For neural scheduling, use `neural_by_width` to exclude lookup and grammar
+windows. The rows cover the same windows as `neural_prefix`. Each row divides
+total verification time and total window time by `emitted` (window count plus
+accepted drafts). This charges a miss or a width-one decision for one emitted
+token. Pool sums before division across widths. See the
+[Korean probability and cost experiment](qwen4-ko-policy.md) for a live comparison.
+
 For the first two draft positions, `two_token_acceptance_fraction` counts windows
 with at least two accepted proposals over all eligible windows. The more selective
 `second_acceptance_when_checked` uses only windows that accepted the first proposal

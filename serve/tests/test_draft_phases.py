@@ -79,6 +79,21 @@ C 5 5 7 100
                                     mean_verify_ms=4, mean_window_ms=6))
         self.assertEqual(m["all"]["eligible_by_width"], [single, wide])
 
+    def test_neural_width_cost_uses_pooled_emitted_tokens_including_misses(self):
+        lines = ["R", "W 1 0 0 0 99 0", "W 3 0 0 0 2 1", "W 3 2 0 1 6 2",
+                 "W 3 2 1 0 99 0", "W 1 0 0 0 0 0", "W 3 0 0 0 99 0"]
+        row = self.row(0, predicted_n=10, decode_windows=6, draft_n=8, draft_n_accepted=4)
+        stats = draft_phases([row], lines)
+        single, wide = stats["answer"]["neural_by_width"]
+        self.assertEqual(single["emitted"], 1)
+        self.assertEqual(single["window_ms_per_emitted_token"], 0)
+        self.assertIsNone(single["acceptance"])
+        self.assertEqual((wide["width"], wide["windows"], wide["emitted"]), (3, 2, 4))
+        self.assertEqual(wide["verify_ms_per_emitted_token"], 2)
+        self.assertEqual(wide["window_ms_per_emitted_token"], 3)
+        self.assertEqual(stats["all"]["neural_by_width"], [single, wide])
+        self.assertEqual(stats["terminal"]["neural_by_width"], [])
+
     def test_neural_prefix_includes_skips_and_rejections_but_excludes_lookup(self):
         lines = ["R", "W 1 0 0 1 8 1", "W 1 0 0 0 2 0", "W 3 0 0 1 2 1",
                  "W 4 3 1 0 99 0", "W 4 3 0 1 1 2", "W 3 2 0 0 99 0"]

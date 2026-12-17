@@ -83,7 +83,16 @@ def _neural_prefix(counts):
                 accepted_tokens_per_second=1000 * accepted / ms if ms else None)
 
 
-def _stats(counts, widths):
+def _neural_cost(width, counts):
+    """Cost per emitted token includes the mandatory token even on a miss."""
+    stats = _width_stats(width, counts)
+    emitted = counts["windows"] + counts["accepted"]
+    stats.update(emitted=emitted, verify_ms_per_emitted_token=counts["verify_ms"] / emitted,
+                 window_ms_per_emitted_token=counts["ms"] / emitted)
+    return stats
+
+
+def _stats(counts, widths, neural_widths):
     windows = counts["windows"]
     offered = counts["offered"]
     neural = offered - counts["other_offered"]
@@ -104,6 +113,7 @@ def _stats(counts, widths):
                 neural_offered=neural, neural_accepted=hits,
                 neural_acceptance=hits / neural if neural else None,
                 neural_prefix=_neural_prefix(counts),
+                neural_by_width=[_neural_cost(w, neural_widths[w]) for w in sorted(neural_widths)],
                 unoffered_first=_unoffered(counts),
                 eligible_by_width=[_width_stats(w, widths[w]) for w in sorted(widths)],
                 prefix=dict(eligible_windows=eligible, no_offer_windows=counts["no_offer"],
@@ -145,6 +155,7 @@ def draft_phases(rows, lines):
     """
     totals = {name: Counter() for name in ("reasoning", "answer", "boundary", "terminal", "all")}
     widths = {name: defaultdict(Counter) for name in totals}
+    neural_widths = {name: defaultdict(Counter) for name in totals}
     if not rows:
         raise ValueError("no requests")
     blocks = iter(_blocks(lines))
@@ -203,6 +214,8 @@ def draft_phases(rows, lines):
                         bucket["obs", decile] += 1
                         bucket["hit", decile] += match
                     if not other:
+                        neural_widths[phase][width].update(windows=1, accepted=a, one=a >= 1,
+                                                           verify_ms=verify, ms=ms)
                         bucket.update(neural_windows=1, neural_ms=ms, neural_prefix_tokens=a,
                                       neural_one=a >= 1, neural_two=a >= 2,
                                       neural_second_checked=a >= 1 and width >= 3)
@@ -218,4 +231,4 @@ def draft_phases(rows, lines):
             raise ValueError("draft log and usage differ, check for extra requests, passes or truncated windows")
     if next(blocks, None) is not None:
         raise ValueError("extra decode pass")
-    return {k: _stats(v, widths[k]) for k, v in totals.items()}
+    return {k: _stats(v, widths[k], neural_widths[k]) for k, v in totals.items()}
