@@ -307,6 +307,7 @@ bool Runtime::slot_window_accept(int b, SlotWin& w) {
             scan_from = miss + 1;
         }
     }
+    if (script_vocab) sl.script_guard.settle_prose(*script_vocab, out_.data(), 0, emit_a);
     sl.drafts_offered += T - 1;
     ++sl.windows;
     std::string line = emit_a >= 0 ? ("BT " + std::to_string(b)) : std::string();

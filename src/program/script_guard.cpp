@@ -154,7 +154,13 @@ void ScriptVocab::add_token(size_t id, std::string_view bytes) {
     // letters can themselves form a word piece.
     int lower = 0;
     for (size_t i = 0; i < bytes.size();) {
+        const size_t at = i;
         const uint32_t cp = json::next_cp(bytes, i);
+        // Part of a character has no code point of its own: E3 85, the start of a Hangul letter, would read as U+00C5.
+        if (const int width = utf8_width((uint8_t) bytes[at]); width == 0 || i - at < (size_t) width) {
+            lower = 0;
+            continue;
+        }
         if ((cp >= 0xc0u && cp <= 0x24fu && cp != 0xd7u && cp != 0xf7u) ||
             (cp >= 0x1e00u && cp <= 0x1effu)) scripts_[id] |= kLatinChar | kLatinWord;
         if ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z')) scripts_[id] |= kLatinChar;
