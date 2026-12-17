@@ -132,6 +132,50 @@ class ThinkingBudget(unittest.TestCase):
         return self.post("/v1/chat/completions", {"model": "basalt", "messages": [{"role": "user", "content": "2+2?"}],
                                                   "max_tokens": 600, **extra})
 
+    def test_two_sentence_korean_budget(self):
+        svc = self.svc
+        svc.reasoning_effort = "low"
+        q = "산책을 하고 싶어. 코스를 추천해 줘."
+        self.assertIsNone(svc.reasoning_budget({"input": q}))
+        svc.short_ko_budget_tokens = 96
+        svc.two_sentence_ko_budget_tokens = 192
+        self.assertEqual(svc.reasoning_budget({"input": q}), 192)
+        self.assertEqual(svc.reasoning_budget({"input": "오늘 어때요?"}), 96)
+        self.assertIsNone(svc.reasoning_budget({"input": q}, use_default=False))
+        self.assertIsNone(svc.reasoning_budget({"input": q, "reasoning_budget_tokens": 0}))
+        self.assertEqual(svc.reasoning_budget({"input": q, "reasoning_budget_tokens": 300}), 300)
+        svc.reasoning_budget_tokens = 512
+        for text in ("수학 문제야. 확률을 계산해 줘.", "용돈을 모았어. 얼마인지 알려 줘.",
+                     "오늘은 맑아. 밖에 갈까? 추천해 줘.", "문제를 풀어 줘. 정답만 알려 줘.",
+                     "a와 b. 더해 줘.", "하나. 2를 더해 줘.", "아파. 처방해 줘."):
+            self.assertEqual(svc.reasoning_budget({"input": text}), 512)
+        for extra in ({"previous_response_id": "r1"}, {"reasoning_effort": "high"}, {"tool_choice": "required"}):
+            self.assertEqual(svc.reasoning_budget({"input": q, **extra}), 512)
+        svc.reasoning_budget_tokens = 48
+        self.assertEqual(svc.reasoning_budget({"input": q}), 48)
+
+    def test_korean_budget_probe_routes(self):
+        from tools.score_ko_budget import cases
+
+        svc = self.svc
+        svc.reasoning_effort = "low"
+        svc.short_ko_budget_tokens = 96
+        svc.two_sentence_ko_budget_tokens = 192
+        for case in cases():
+            with self.subTest(item=case["item"]):
+                request = {"input": case["prompt"]}
+                self.assertEqual(svc.reasoning_budget(request), 192 if case["family"] == "fresh" else None)
+
+    def test_two_sentence_budget_is_per_turn(self):
+        self.svc.reasoning_effort = "low"
+        self.svc.two_sentence_ko_budget_tokens = 24
+        for q, capped in [("여행을 떠나고 싶어. 행선지를 추천해 줘.", True), ("정답은 뭐야? 알려 줘.", False)]:
+            code, b = self.openai(messages=[{"role": "user", "content": q}])
+            self.assertEqual(code, 200, b)
+            msg = b["choices"][0]["message"]
+            self.assertEqual(msg["content"], ThinkingEngine.ANSWER)
+            self.assertEqual(msg["reasoning_content"] != ThinkingEngine.THOUGHT, capped)
+
     def test_short_korean_budget_does_not_carry_into_next_turn(self):
         self.svc.short_ko_budget_tokens = 24
         self.svc.reasoning_effort = "low"

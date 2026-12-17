@@ -179,7 +179,7 @@ def _refuse_images(why: str):
     raise ValueError(why)
 
 
-def short_korean_chat(req: dict, default_effort: str | None) -> bool:
+def short_korean_chat(req: dict, default_effort: str | None, *, two_sentences: bool = False) -> bool:
     """A conservative text-only fast path for a fresh Chat Completions or Responses turn."""
     reasoning = req.get("reasoning") or {}
     if not isinstance(reasoning, dict) or req.get("thinking") is not None:
@@ -209,7 +209,16 @@ def short_korean_chat(req: dict, default_effort: str | None) -> bool:
             items = items[0].get("text")
     if not isinstance(items, str) or len(items) > 128:
         return False
-    return re.fullmatch(r"[가-힣][가-힣 ,]*[.?!]?", items.strip()) is not None
+    text = items.strip()
+    if not two_sentences:
+        return re.fullmatch(r"[가-힣][가-힣 ,]*[.?!]?", text) is not None
+    # Only casual requests. Punctuation alone does not distinguish a story from a word problem.
+    if not re.fullmatch(r"[가-힣][가-힣 ,]*[.?!] +[가-힣][가-힣 ,]*[.?!]?", text):
+        return False
+    if re.search(r"정답|계산|수학|산수|퍼센트|확률|증명|추론|논리|풀이|풀어[ ]?봐|몇|얼마|숫자|요일|"
+                 r"코드|프로그래|명령|실행|검색|분석|검증|진단|처방|투자|법률|계약|위험|응급", text):
+        return False
+    return re.search(r"(?:줘|주세요|줄래요?|부탁해요?|좋겠어|할까|을까|있어|싶어|궁금해요|까요)[.?!]?$", text) is not None
 
 
 class ServiceCore:
@@ -407,6 +416,7 @@ class ServiceCore:
         self.before_load = None
         self.vram_reserve = None                         # last POST /v1/vram reserve (None: the start's)
         self.short_ko_budget_tokens = 0
+        self.two_sentence_ko_budget_tokens = 0
         self.reasoning_budget_tokens = 0                 # default thinking budget (0: none)
         self.answer_room: str | int = "auto"             # answer reserve when thinking: "auto" or a fixed token count (0: none)
         self.reasoning_effort: str | None = None         # effort for a request that names none (None: the template's)
@@ -489,6 +499,10 @@ class ServiceCore:
             cap = self.short_ko_budget_tokens
             if use_default and cap and (not value or cap < value) and short_korean_chat(req, self.reasoning_effort):
                 value = cap
+            elif use_default and self.two_sentence_ko_budget_tokens:
+                cap = self.two_sentence_ko_budget_tokens
+                if (not value or cap < value) and short_korean_chat(req, self.reasoning_effort, two_sentences=True):
+                    value = cap
         if value is None:
             return None
         if isinstance(value, float) and value.is_integer():

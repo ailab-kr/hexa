@@ -14,6 +14,20 @@ cover the last user message. A short prompt can still need substantial
 reasoning. Turn the cap off for demanding work. A caller can supply
 an explicit reasoning budget to override it.
 
+## Coverage depends on the questions
+
+On a separate 44-chat QuantumAI replay, only **one** request matched the
+single-sentence rule. Across the two runs per setting, the app delivered
+140.23 tokens/s without the cap and 140.59 with it. Both settings used
+12,654 reasoning tokens per run. The only changed chat used 54 reasoning
+tokens either way. The change in delivery came with a longer reply.
+The earlier 40-chat results below should not be extrapolated to this mix.
+
+See the [44-chat measurements and failure cases](qwen4-two-sentence.md).
+The [two-sentence option](configuration/sampling.md#short-korean-chat)
+is disabled by default. Check both [reasoning regressions](qwen4-ko-budget-probes.md)
+and repeated app outputs before setting a second budget.
+
 ## What changed
 
 The server now restores the Korean filter state when a thinking budget
