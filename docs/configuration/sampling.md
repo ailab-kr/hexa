@@ -53,6 +53,15 @@ explicit response formats and requests with a previous response ID.
 A client may include earlier user context. The rule only looks at the
 last user text to judge its length.
 
+`--two-sentence-ko-budget-tokens N` is a separate opt-in cap (default
+zero). It uses the same effort, length, history and override rules.
+It looks for two short Hangul sentences separated by punctuation and
+spaces, with a conversational ending. A list of exclusions skips cues
+for calculations, code, tool use and other tasks that need more care.
+It cannot infer difficulty or guarantee the quality of an answer.
+To disable the two-sentence rule, set it to zero. A single-sentence
+cap is independent.
+
 This is a heuristic for interactive chat. Even a short question can require
 extended reasoning. Keep the cap off for difficult tasks. The budget closes
 thinking and can add wrap-up tokens. The total output limit is unchanged.
