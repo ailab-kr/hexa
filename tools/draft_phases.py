@@ -70,9 +70,14 @@ def _neural_prefix(counts):
     ms = counts["neural_ms"]
     windows = counts["neural_windows"]
     pairs = counts["neural_two"]
+    checked = counts["neural_second_checked"]
     accepted = counts["neural_prefix_tokens"]
     return dict(windows=windows, window_ms=ms, accepted=accepted,
                 accepted_one_or_more=counts["neural_one"], accepted_two_or_more=pairs,
+                second_checked=checked,
+                second_not_offered_after_first=counts["neural_one"] - checked,
+                second_rejected_after_first=checked - pairs,
+                second_acceptance_when_checked=pairs / checked if checked else None,
                 two_token_fraction=pairs / windows if windows else None,
                 two_token_windows_per_second=1000 * pairs / ms if ms else None,
                 accepted_tokens_per_second=1000 * accepted / ms if ms else None)
@@ -199,7 +204,8 @@ def draft_phases(rows, lines):
                         bucket["hit", decile] += match
                     if not other:
                         bucket.update(neural_windows=1, neural_ms=ms, neural_prefix_tokens=a,
-                                      neural_one=a >= 1, neural_two=a >= 2)
+                                      neural_one=a >= 1, neural_two=a >= 2,
+                                      neural_second_checked=a >= 1 and width >= 3)
                     widths[phase][width].update(windows=1, accepted=a, one=a >= 1, verify_ms=verify, ms=ms)
                     bucket.update(eligible=1, eligible_ms=ms, no_offer=width == 1,
                                   rejected=width > 1 and a == 0, one=a >= 1, two=a >= 2,

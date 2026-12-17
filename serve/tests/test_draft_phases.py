@@ -86,9 +86,33 @@ C 5 5 7 100
         stats = draft_phases([row], lines)
         self.assertEqual(stats["answer"]["neural_prefix"], dict(
             windows=3, window_ms=10, accepted=3, accepted_one_or_more=1, accepted_two_or_more=1,
-            two_token_fraction=1 / 3, two_token_windows_per_second=100, accepted_tokens_per_second=300))
+            second_checked=1, second_not_offered_after_first=0, second_rejected_after_first=0,
+            second_acceptance_when_checked=1, two_token_fraction=1 / 3,
+            two_token_windows_per_second=100, accepted_tokens_per_second=300))
         self.assertEqual(stats["answer"]["prefix"]["accepted_two_or_more"], 2)
         self.assertIsNone(stats["terminal"]["neural_prefix"]["two_token_fraction"])
+
+    def test_neural_second_only_counts_after_a_hit_and_an_offer(self):
+        lines = ["R", "W 1 0 0 0 0 0", "W 2 1 0 0 0 0", "W 3 0 0 0 0 0",
+                 "W 3 1 0 0 0 0", "W 4 1 1 0 0 0", "W 3 2 0 0 0 0", "W 1 0 0 0 0 0"]
+        row = self.row(0, predicted_n=12, decode_windows=7, draft_n=10, draft_n_accepted=5)
+        stats = draft_phases([row], lines)
+        neural = stats["answer"]["neural_prefix"]
+        self.assertEqual(neural["second_checked"], 2)
+        self.assertEqual(neural["second_not_offered_after_first"], 1)
+        self.assertEqual(neural["second_rejected_after_first"], 1)
+        self.assertEqual(neural["second_acceptance_when_checked"], 0.5)
+        self.assertEqual(stats["answer"]["prefix"]["second_acceptance_when_checked"], 1 / 3)
+        self.assertIsNone(stats["terminal"]["neural_prefix"]["second_acceptance_when_checked"])
+
+    def test_neural_second_missing_is_not_a_miss(self):
+        lines = ["R", "W 1 0 0 0 1 0", "W 2 1 0 0 1 0", "W 1 0 0 0 1 0"]
+        row = self.row(0, predicted_n=4, decode_windows=3, draft_n=1, draft_n_accepted=1)
+        neural = draft_phases([row], lines)["all"]["neural_prefix"]
+        self.assertEqual(neural["second_checked"], 0)
+        self.assertEqual(neural["second_not_offered_after_first"], 1)
+        self.assertEqual(neural["second_rejected_after_first"], 0)
+        self.assertIsNone(neural["second_acceptance_when_checked"])
 
     def test_neural_prefix_pools_time_and_handles_zero_duration(self):
         row = self.row(0, predicted_n=5, decode_windows=3, draft_n=2, draft_n_accepted=2)

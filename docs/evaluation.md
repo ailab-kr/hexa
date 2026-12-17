@@ -386,7 +386,7 @@ and offered a second one. A window that stops after accepting its only proposal
 contributes to `second_not_offered_after_first`. A first-token rejection cannot
 count as a second-token rejection.
 
-Use `draft_phases.answer.neural_prefix` to compare consecutive neural
+Use a grammar-free run and `draft_phases.answer.neural_prefix` to compare consecutive neural
 proposals at their measured cost. It uses the same eligible windows as
 `prefix` except those marked as lookup or grammar. Skips and rejections
 still cost time. `two_token_fraction` divides windows accepting at least
@@ -398,6 +398,18 @@ of logged pre-verification, verification and post-verification seconds.
 A zero denominator gives null. The rates exclude app overhead and
 cannot replace visible delivery. See the [Korean draft training
 experiment](qwen4-ko-ffn.md) for a comparison with the same app inputs.
+
+Within this neural subset, `second_checked` requires both a first hit
+and an offer at position two. Every first hit contributes to exactly one
+of `second_not_offered_after_first`, `second_rejected_after_first` or
+`accepted_two_or_more`. Divide the last count by `second_checked` for
+`second_acceptance_when_checked` (null if no checks). When comparing
+policies, report checks and omissions alongside that conditional rate.
+A more selective policy can raise the rate while losing successful pairs
+per second, as in the [projection experiment](qwen4-ko-projection.md).
+The slot logger marks suffix lookup, but does not separately tag every
+grammar modification. Avoid attributing unmarked constrained windows to
+a neural model.
 
 With `--phases` alone the check skips retokenization. A missing or invalid counter in any
 request suppresses the affected aggregate. Incomplete streams fail the run. These short
