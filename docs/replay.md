@@ -76,3 +76,47 @@ Round indices start at zero. Repeated wording does not establish factual accurac
 ## Per-request measurement
 
 When the engine supplies a clock, `POST /v1/responses` returns a `timings` object on the final response. For streaming, read `event.response.timings` on `response.completed` or `response.incomplete`. The field is omitted when the engine supplies no timings. Use `predicted_per_second` for decode speed and a client timer for total latency including queueing and prompt processing.
+
+## Replay after an expert-cache resize
+
+Use a dedicated, idle, single-model test server. This check **changes its
+VRAM reserve** and restores the startup reserve, so start with the original
+reserve in effect. Do not use a shared server. The test runs only when
+`HEXA_REPLAY_ELASTIC_MODEL` is set. Pick a reserve in MiB large enough to
+shrink the cache while leaving enough system RAM for the displaced experts.
+
+```sh
+HEXA_TEST_PORT=8080 HEXA_REPLAY_ELASTIC_MODEL=qwen4 HEXA_REPLAY_RESERVE_MIB=1536 \
+  python -m unittest serve.tests.test_replay.ElasticReplay
+```
+
+The test checks five complete responses against their SHA-256 digests,
+first repeating without a resize and then repeating after a smaller
+cache has served a request and returned to its initial size. A different
+answer on the first repeat signals history dependence before the resize.
+The test also fails on a no-op shrink or incomplete restoration. It does
+not test model sleep or wake.
+
+On one RTX 5070 Ti, Qwen4-35B-A3B NVFP4, 393,216 context, DFlash2,
+temperature zero, seed 97, one request at a time, we held automatic swaps
+at 64 every six windows. We used the segmented expert cache
+(`vram-elastic`), a pinned RAM complement, a 4,096 MiB RAM reserve, a
+416 MiB initial VRAM reserve and no KV replay. Both configurations used
+`reproducible` and `cum_scale=1.10`. The same engine binary was used
+throughout (SHA-256 prefix `5fd6e83b188b`).
+
+| Extra engine experiment | Slots | No resize | After restore |
+| --- | --- | ---: | ---: |
+| None | 3800 → 3640 → 3800 | 3/5 | 3/5 |
+| `request_tiers=1`, first start | 3800 → 3640 → 3800 | 5/5 | 5/5 |
+| `request_tiers=1`, second start | 3800 → 3640 → 3800 | 5/5 | 5/5 |
+
+Enable request tier replay only with the supported single-GPU DFlash2
+configuration and sufficient pinned host memory. The 384K Prose preset
+already uses request tier replay. Keep its normal KV settings for app
+benchmarks. The separate resize test needs an elastic expert cache and
+cannot use the same elastic KV replay configuration. For diagnostic
+runs with memory-mapped experts, disabling automatic swaps and dropping
+request tier replay also yielded 5/5 on both repeats at 3800 → 3336 →
+3800 slots. These are small correctness checks. They do not establish
+performance or equality across different placements.

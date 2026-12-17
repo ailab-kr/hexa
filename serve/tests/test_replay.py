@@ -339,6 +339,58 @@ class Calibrate(unittest.TestCase):
             self.assertGreater(result["usage"]["output_tokens"], 0)
 
 
+@unittest.skipUnless(os.getenv("HEXA_REPLAY_ELASTIC_MODEL"), "requires a dedicated elastic test server")
+class ElasticReplay(unittest.TestCase):
+    """Compare the same five bodies before any resize, on a repeat and after returning to the startup reserve."""
+
+    def test_replay_after_resize(self):
+        port = int(os.getenv("HEXA_TEST_PORT", "8080"))
+        reserve = int(os.environ["HEXA_REPLAY_RESERVE_MIB"])
+        self.assertGreater(reserve, 0)
+        model = os.environ["HEXA_REPLAY_ELASTIC_MODEL"]
+        prompts = ("사용한 언어 이름만 한국어로 답해 줘.", "한글 낱자 ㅂ ㅅ ㅏ를 공백으로 구분해 그대로 출력해 줘.",
+                   "영어 약자 GPU를 한글로 풀어 줘.", '다음 한 줄만 출력해 줘. print("hello")',
+                   "봄바람이 부는 공원의 모습을 두 문장으로 설명해 줘.")
+
+        def post(route, body):
+            request = Request(f"http://127.0.0.1:{port}/v1/{route}", json.dumps(body).encode(),
+                              {"Content-Type": "application/json"})
+            with urlopen(request, timeout=180) as response:
+                self.assertEqual(response.status, 200, "use an idle test server")
+                return json.load(response)
+
+        def slots(mib):
+            result = post("vram", {"reserve_mib": mib})
+            self.assertEqual(result["status"], "ok")
+            return result["expert_slots"]
+
+        def answer(prompt):
+            reply = post("chat/completions", dict(model=model, temperature=0, seed=97, max_tokens=512,
+                                                   reasoning_budget_tokens=96,
+                                                   messages=[{"role": "user", "content": prompt}]))
+            choice, = reply["choices"]
+            self.assertEqual(choice["finish_reason"], "stop")
+            text = choice["message"]["content"]
+            self.assertTrue(text.strip())
+            return hashlib.sha256(text.encode()).digest()
+
+        first = list(map(answer, prompts))
+        answer(prompts[0])
+        repeated = list(map(answer, prompts))
+        start = slots(None)
+        try:
+            small = slots(reserve)
+            self.assertTrue(0 < small < start, "reserve must shrink the expert cache")
+            answer(prompts[0])
+        finally:
+            self.assertEqual(slots(None), start, "expert slots did not return to the starting count")
+        restored = list(map(answer, prompts))
+        print(f"expert slots {start} -> {small} -> {start}")
+        for stage, sample in (("no resize", repeated), ("restored", restored)):
+            with self.subTest(stage=stage):
+                self.assertEqual([i for i, pair in enumerate(zip(first, sample)) if pair[0] != pair[1]], [])
+
+
 @unittest.skipUnless(os.getenv("HEXA_REPLAY_MODEL"), "requires a running local model")
 class Live(unittest.TestCase):
     def test_replay(self):
