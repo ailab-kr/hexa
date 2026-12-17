@@ -96,7 +96,8 @@ bool Engine::home_given_up(int64_t live, std::string& e) {
 // `for_sleep` (SLEEP and WAKE): the cache goes to its smallest size and comes back to the same placement, with no
 // request between the two, so neither --vram-elastic (any segmented cache does) nor a peer card's tier stands in
 // the way
-bool Engine::vram_command(const std::string& cmd, std::string& e, bool for_sleep, std::string* reply) {
+bool Engine::vram_command(const std::string& cmd, std::string& e, bool for_sleep, std::string* reply,
+                          const std::function<bool(std::string&)>& before_reclaim) {
     // `VRAM` alone: the reserve the engine started with (--vram-reserve-mib)
     char* end = nullptr;
     const bool bare = cmd.find_first_not_of(' ', 4) == std::string::npos;
@@ -223,6 +224,8 @@ bool Engine::vram_command(const std::string& cmd, std::string& e, bool for_sleep
         // copy is the slots' now: those given up, those the loan range kept, and those the adaptive tier moved
         // back).  The loan's own slots keep theirs: a prompt overwrites them and reads those experts from RAM.
         if (src.complement_ready()) {
+            // Peer wake copies may still refer to these RAM homes. Wait before moving or freeing them.
+            if (before_reclaim && !before_reclaim(e)) return false;
             const int64_t loan_from = pf_parts.empty() || pf_parts[0].first < 0 ? INT64_MAX : pf_parts[0].first;
             size_t released = 0;
             for (size_t j = 0; j < host_res.size(); ++j)
