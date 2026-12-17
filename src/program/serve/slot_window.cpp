@@ -343,6 +343,15 @@ bool Runtime::slot_window_accept(int b, SlotWin& w) {
     const int accepted = std::max(0, emitted - 1);
     sl.drafts_accepted += accepted;
     stats_window(b, T - 1, accepted, emitted);
+    // Compare the unoffered first candidate with the emitted target, before the next draft replaces it.
+    // Serial slot logs only. Never write token IDs or invoke another model step.
+    if (T == 1 && sl.n_dr > 0 && emitted == 1 && !w.forced && !w.from_sfx && !w.from_grammar &&
+        bs.size() == 1 && !basalt::core::diagnostics().draft_log.empty()) {
+        static const bool observe = basalt::core::exp_flag("draft_first_probe", 0) != 0;
+        if (observe && sl.dprob[0] >= 0 && sl.dprob[0] <= 1)
+            if (FILE* f = draft_log())
+                std::fprintf(f, "F 1 %d %.6f\n", (int) (sl.dr[0] == out_[0]), (double) sl.dprob[0]);
+    }
     sl.n_dr = 0;
     w.a = accepted;
     w.line = line;

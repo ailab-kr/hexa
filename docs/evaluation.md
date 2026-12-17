@@ -348,11 +348,12 @@ The report records the tokenizer SHA-256. The `serial` rates use totals across t
 Pass `--draft-log PATH` to read the serial Qwen4 server's matching local log during the
 run. In `draft_phases.answer.prefix`, eligible windows exclude each pass's initial
 and final windows and any window crossing the reasoning boundary. They include lookup and grammar
-proposals. A single-token window
-either offered no draft or rejected the first proposal. The two fractions report
+proposals. A single-token window either offered no draft or rejected the first proposal. The two fractions report
 their combined share of eligible windows and logged window time. The accepted counts
-are cumulative. A null fraction means its denominator was zero. The log cannot tell
-whether an unverified candidate would have matched.
+are cumulative. A null fraction means its denominator was zero. For skipped proposals, use the
+[optional single-slot first-candidate probe](qwen4-first-probe.md). Its match
+counts stay separate from accepted tokens. Without it, skipped candidates
+have unknown outcomes.
 
 For a DFlash2 run, `neural_acceptance` divides `neural_accepted` by
 `neural_offered` after excluding windows marked as lookup or grammar.

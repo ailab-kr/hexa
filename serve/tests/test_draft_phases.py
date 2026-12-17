@@ -158,3 +158,29 @@ W 3 2 0 0 0 1
                 draft_phases([row], bad)
         with self.assertRaises(ValueError):
             draft_phases([dict(row, reasoning_tokens=13)], log)
+
+    def test_unoffered_first_is_separate_from_acceptance(self):
+        w = "W 1 0 0 0 1 0"
+        row = self.row(0, predicted_n=6, decode_windows=6, draft_n=0, draft_n_accepted=0)
+        log = ["R", w, "F 1 1 0.25", w, "F 1 0 0.21", w, "F 1 1 1", w, w, "F 1 0 0", w]
+        m = draft_phases([row], log)
+        expected = dict(observed=3, matched=2, coverage=0.75, match_rate=2 / 3,
+                        by_confidence=[dict(decile=2, observed=2, matched=1),
+                                       dict(decile=9, observed=1, matched=1)])
+        self.assertEqual(m["answer"]["unoffered_first"], expected)
+        self.assertEqual(m["all"]["unoffered_first"], expected)
+        self.assertIsNone(m["all"]["neural_acceptance"])
+        self.assertEqual(m["all"]["tokens_per_window"], 1)
+        baseline = draft_phases([row], ["R"] + [w] * 6)
+        self.assertIsNone(baseline["all"]["unoffered_first"]["match_rate"])
+        self.assertEqual(baseline["all"]["unoffered_first"]["coverage"], 0)
+
+    def test_reject_bad_unoffered_records(self):
+        row = self.row(0, predicted_n=1, decode_windows=1, draft_n=0, draft_n_accepted=0)
+        probe, w = "F 1 1 0.2", "W 1 0 0 0 1 0"
+        for tail in ([probe], [probe, probe, w], [probe, "K", w], [probe, "R", w],
+                     [probe, "W 1 0 1 0 1 0"], [probe, "W 2 1 0 0 1 0"],
+                     ["F 1 0 nan", w], ["F 1 1 -0.1", w], ["F 1 0 1.1", w],
+                     ["F 1 1", w], ["F 1 2 0", w], ["F 2 1 0", w]):
+            with self.subTest(tail=tail), self.assertRaises(ValueError):
+                draft_phases([row], ["R"] + tail)

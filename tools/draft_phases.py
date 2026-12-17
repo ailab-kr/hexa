@@ -4,18 +4,27 @@ from collections import Counter, defaultdict
 
 
 def _blocks(lines):
-    block = None
+    block = probe = None
     for line in lines:
         parts = line.split()
         if not parts:
             continue
         kind = parts[0]
+        if probe is not None and kind != "W":
+            raise ValueError("first-candidate record must precede one window")
         if kind == "R":
             if block is not None:
                 yield block
             block = []
-        elif block is None or kind not in ("W", "K", "C"):
+        elif block is None or kind not in ("W", "K", "C", "F"):
             raise ValueError("unexpected draft log record")
+        elif kind == "F":
+            if len(parts) != 4 or parts[1] != "1" or parts[2] not in ("0", "1"):
+                raise ValueError("invalid first-candidate record")
+            confidence = float(parts[3])
+            if not 0 <= confidence <= 1:
+                raise ValueError("invalid first-candidate confidence")
+            probe = int(parts[2]), confidence
         elif kind == "W":
             if len(parts) < 7:
                 raise ValueError("truncated draft window")
@@ -24,7 +33,12 @@ def _blocks(lines):
             if (not 0 <= accepted < width or other not in (0, 1)
                     or any(v < 0 or not math.isfinite(v) for v in times) or not math.isfinite(sum(times))):
                 raise ValueError("invalid draft window")
-            block.append((width, accepted, other, *times))
+            if probe is not None and (width != 1 or other):
+                raise ValueError("first-candidate record requires a no-offer window")
+            block.append((width, accepted, other, *times, probe))
+            probe = None
+    if probe is not None:
+        raise ValueError("missing first-candidate window")
     if block is not None:
         yield block
 
@@ -39,6 +53,16 @@ def _width_stats(width, counts):
                 tokens_per_window=(windows + accepted) / windows,
                 mean_verify_ms=counts["verify_ms"] / windows,
                 mean_window_ms=counts["ms"] / windows)
+
+
+def _unoffered(counts):
+    observed = counts["observed"]
+    matched = counts["matched"]
+    return dict(observed=observed, matched=matched,
+                coverage=observed / counts["no_offer"] if counts["no_offer"] else None,
+                match_rate=matched / observed if observed else None,
+                by_confidence=[dict(decile=i, observed=counts["obs", i], matched=counts["hit", i])
+                               for i in range(10) if counts["obs", i]])
 
 
 def _stats(counts, widths):
@@ -61,6 +85,7 @@ def _stats(counts, widths):
                 lookup_or_grammar_windows=counts["other"],
                 neural_offered=neural, neural_accepted=hits,
                 neural_acceptance=hits / neural if neural else None,
+                unoffered_first=_unoffered(counts),
                 eligible_by_width=[_width_stats(w, widths[w]) for w in sorted(widths)],
                 prefix=dict(eligible_windows=eligible, no_offer_windows=counts["no_offer"],
                             first_rejected_windows=counts["rejected"],
@@ -127,7 +152,7 @@ def draft_phases(rows, lines):
         if "decode_window_tokens" in t and (type(t["decode_window_tokens"]) is not int or t["decode_window_tokens"] != n):
             raise ValueError("decode window token count mismatch")
         pos = drafts = hits = 0
-        for j, (width, a, other, pre, verify, post) in enumerate(block):
+        for j, (width, a, other, pre, verify, post, probe) in enumerate(block):
             ms = pre + verify + post
             if j == restart and pos != first_tokens:
                 raise ValueError("first decode pass length mismatch")
@@ -152,6 +177,12 @@ def draft_phases(rows, lines):
                               pre_ms=pre, verify_ms=verify, post_ms=post)
                 # Only compare ordinary decoding windows entirely inside one phase.
                 if j and j != restart and name in ("reasoning", "answer"):
+                    if probe is not None:
+                        match, confidence = probe
+                        decile = min(int(confidence * 10), 9)
+                        bucket.update(observed=1, matched=match)
+                        bucket["obs", decile] += 1
+                        bucket["hit", decile] += match
                     widths[phase][width].update(windows=1, accepted=a, one=a >= 1, verify_ms=verify, ms=ms)
                     bucket.update(eligible=1, eligible_ms=ms, no_offer=width == 1,
                                   rejected=width > 1 and a == 0, one=a >= 1, two=a >= 2,
