@@ -357,6 +357,14 @@ void test_korean_prose() {
     start({0, 1});
     g.resume_prose(sv, reply, 3);
     scan({1}, -1);
+    // Thinking disabled: the reply header in the prompt already holds the closed empty block.
+    const int64_t header[] = {8, 10, 4, 10};
+    start({0});
+    g.resume_prose(sv, header, 4);
+    scan({0, 1}, 1);
+    start({0});
+    g.resume_prose(sv, header, 2);   // header without a closer keeps thinking
+    scan({0, 1}, -1);
     sv.build(pieces, {});
     start({0});
     scan({4, 0, 1}, -1);

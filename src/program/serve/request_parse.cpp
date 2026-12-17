@@ -294,7 +294,8 @@ Flow Request::parse() {
                        sys_scripts);
     if (req_script_filter == CommonOptions::ScriptFilter::auto_ko && content < end_turn && runtime_.script_vocab) {
         script_guard.korean_turn(*runtime_.script_vocab, ids.data() + content, end_turn - content);
-        script_guard.resume_prose(*runtime_.script_vocab, ids.data() + prompt_end, ids.size() - prompt_end);
+        // Replay from the reply header: a template with thinking disabled closes the empty block inside the prompt.
+        script_guard.resume_prose(*runtime_.script_vocab, ids.data() + end_turn, ids.size() - end_turn);
     }
 
     grammar_resamples = 0;
