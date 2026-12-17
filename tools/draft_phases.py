@@ -65,6 +65,19 @@ def _unoffered(counts):
                                for i in range(10) if counts["obs", i]])
 
 
+def _neural_prefix(counts):
+    """Pool eligible windows, including time spent on skips and first-token misses."""
+    ms = counts["neural_ms"]
+    windows = counts["neural_windows"]
+    pairs = counts["neural_two"]
+    accepted = counts["neural_prefix_tokens"]
+    return dict(windows=windows, window_ms=ms, accepted=accepted,
+                accepted_one_or_more=counts["neural_one"], accepted_two_or_more=pairs,
+                two_token_fraction=pairs / windows if windows else None,
+                two_token_windows_per_second=1000 * pairs / ms if ms else None,
+                accepted_tokens_per_second=1000 * accepted / ms if ms else None)
+
+
 def _stats(counts, widths):
     windows = counts["windows"]
     offered = counts["offered"]
@@ -85,6 +98,7 @@ def _stats(counts, widths):
                 lookup_or_grammar_windows=counts["other"],
                 neural_offered=neural, neural_accepted=hits,
                 neural_acceptance=hits / neural if neural else None,
+                neural_prefix=_neural_prefix(counts),
                 unoffered_first=_unoffered(counts),
                 eligible_by_width=[_width_stats(w, widths[w]) for w in sorted(widths)],
                 prefix=dict(eligible_windows=eligible, no_offer_windows=counts["no_offer"],
@@ -183,6 +197,9 @@ def draft_phases(rows, lines):
                         bucket.update(observed=1, matched=match)
                         bucket["obs", decile] += 1
                         bucket["hit", decile] += match
+                    if not other:
+                        bucket.update(neural_windows=1, neural_ms=ms, neural_prefix_tokens=a,
+                                      neural_one=a >= 1, neural_two=a >= 2)
                     widths[phase][width].update(windows=1, accepted=a, one=a >= 1, verify_ms=verify, ms=ms)
                     bucket.update(eligible=1, eligible_ms=ms, no_offer=width == 1,
                                   rejected=width > 1 and a == 0, one=a >= 1, two=a >= 2,

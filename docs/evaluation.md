@@ -386,6 +386,19 @@ and offered a second one. A window that stops after accepting its only proposal
 contributes to `second_not_offered_after_first`. A first-token rejection cannot
 count as a second-token rejection.
 
+Use `draft_phases.answer.neural_prefix` to compare consecutive neural
+proposals at their measured cost. It uses the same eligible windows as
+`prefix` except those marked as lookup or grammar. Skips and rejections
+still cost time. `two_token_fraction` divides windows accepting at least
+two drafts by all these windows. `two_token_windows_per_second` counts
+each such success once, even if three or more drafts matched.
+`accepted_tokens_per_second` counts every accepted draft and excludes
+the mandatory target token. Both rates divide pooled counts by the sum
+of logged pre-verification, verification and post-verification seconds.
+A zero denominator gives null. The rates exclude app overhead and
+cannot replace visible delivery. See the [Korean draft training
+experiment](qwen4-ko-ffn.md) for a comparison with the same app inputs.
+
 With `--phases` alone the check skips retokenization. A missing or invalid counter in any
 request suppresses the affected aggregate. Incomplete streams fail the run. These short
 exact-answer fixtures measure the HTTP path. For conversation delivery use the final app

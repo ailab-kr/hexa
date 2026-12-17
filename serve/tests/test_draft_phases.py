@@ -79,6 +79,29 @@ C 5 5 7 100
                                     mean_verify_ms=4, mean_window_ms=6))
         self.assertEqual(m["all"]["eligible_by_width"], [single, wide])
 
+    def test_neural_prefix_includes_skips_and_rejections_but_excludes_lookup(self):
+        lines = ["R", "W 1 0 0 1 8 1", "W 1 0 0 0 2 0", "W 3 0 0 1 2 1",
+                 "W 4 3 1 0 99 0", "W 4 3 0 1 1 2", "W 3 2 0 0 99 0"]
+        row = self.row(0, predicted_n=14, decode_windows=6, draft_n=10, draft_n_accepted=8)
+        stats = draft_phases([row], lines)
+        self.assertEqual(stats["answer"]["neural_prefix"], dict(
+            windows=3, window_ms=10, accepted=3, accepted_one_or_more=1, accepted_two_or_more=1,
+            two_token_fraction=1 / 3, two_token_windows_per_second=100, accepted_tokens_per_second=300))
+        self.assertEqual(stats["answer"]["prefix"]["accepted_two_or_more"], 2)
+        self.assertIsNone(stats["terminal"]["neural_prefix"]["two_token_fraction"])
+
+    def test_neural_prefix_pools_time_and_handles_zero_duration(self):
+        row = self.row(0, predicted_n=5, decode_windows=3, draft_n=2, draft_n_accepted=2)
+        lines = ["R", "W 1 0 0 0 1 0", "W 3 2 0 0 0 0", "W 1 0 0 0 1 0"]
+        rates = draft_phases([row], lines)["all"]["neural_prefix"]
+        self.assertIsNone(rates["two_token_windows_per_second"])
+        self.assertIsNone(rates["accepted_tokens_per_second"])
+        other = lines.copy()
+        other[2] = "W 3 2 0 0 8 0"
+        pooled = draft_phases([row, row], lines + other)["all"]["neural_prefix"]
+        self.assertEqual(pooled["two_token_windows_per_second"], 250)
+        self.assertEqual(pooled["accepted_tokens_per_second"], 500)
+
     def test_single_token_causes_and_time_share(self):
         log = """R
 W 1 0 0 0 0 8
