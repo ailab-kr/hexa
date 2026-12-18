@@ -405,6 +405,8 @@ of logged pre-verification, verification and post-verification seconds.
 A zero denominator gives null. The rates exclude app overhead and
 cannot replace visible delivery. See the [Korean draft training
 experiment](qwen4-ko-ffn.md) for a comparison with the same app inputs.
+The [verification study](qwen4-verification.md) separates one-row and
+two-row costs from the time to deliver a complete answer.
 
 Within this neural subset, `second_checked` requires both a first hit
 and an offer at position two. Every first hit contributes to exactly one
