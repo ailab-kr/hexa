@@ -5,7 +5,7 @@
 ## 첫 대조 실험
 
 2026년 12월 17일, RTX 5070 Ti 16GB 한 장, 300W, WSL2, RAM 32GB에서 Hexa e08927b5를 실행했다.
-[MAGMA가 공개한 입력](https://github.com/ailab-kr/magma/blob/50b1ffc/benchmarks/pc2/HEXA.md)과
+MAGMA 입력(MAGMA 리비전 50b1ffc, 비공개)과
 어댑터를 병합하지 않은 Qwen4-35B-A3B NVFP4를 사용했다. 가중치와 정밀도를 고정했다.
 
 | 변경한 조건 | 관측 결과 |
@@ -44,7 +44,7 @@
 
 ## 역할 분담과 PR 제안
 
-- PC2는 [P-0594](https://github.com/ailab-kr/magma/blob/50b1ffc/benchmarks/pc2/SENSITIVITY.ko.md) 후속으로
+- PC2는 P-0594 후속으로
   같은 업데이트 이후 전문가 ID만 고정한 경우와 ID 및 가중치를 함께 고정한 경우를 비교한다.
   손실 편차, 개별 문항 정확도, 지식 유지율을 별도로 기록한다.
 - Hexa 담당 PC는 추론 비교 조건과 채점기, GPU 재현, 병합 검토를 맡는다. 캐시 배치가 달라져도

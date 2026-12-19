@@ -9,11 +9,11 @@ On one RTX 5070 Ti 16 GB, changing only the requested expert cache size from
 layer rows. The eight output IDs remained identical. The two observations
 can coexist. Measure output quality independently from routing changes.
 
-This uses the public [MAGMA transfer prompt](https://github.com/ailab-kr/magma/blob/50b1ffc/benchmarks/pc2/HEXA.md)
+This uses the MAGMA transfer prompt (MAGMA revision 50b1ffc, not public)
 with a frozen, unmerged Qwen4-35B-A3B NVFP4 pack. No optimizer steps or
 precision changes were involved. Hexa e08927b5, WSL2, 32 GB system RAM,
 300 W power limit, fresh process per run. The verified dense_i8 section
-hash matches the [archived source section](https://github.com/ailab-kr/magma/blob/50b1ffc/benchmarks/pc2/pool9/hexa.json).
+hash matches the archived source section (MAGMA revision 50b1ffc).
 The automatic-cache trace differs from that older base run on revision
 01c4b1ad4. Matching one section and eight tokens cannot establish full pack,
 placement or trace identity across machines.
@@ -91,4 +91,4 @@ hold selected IDs fixed, then IDs and weights fixed, after the same optimizer
 update. Score loss, routing changes and independent answer quality separately.
 Future margin measurements require pre-selection scores for ranks eight and
 nine in the same score space. A cheap inference probe cannot establish
-causality in [P-0594](https://github.com/ailab-kr/magma/blob/50b1ffc/benchmarks/pc2/SENSITIVITY.ko.md).
+causality in P-0594.
