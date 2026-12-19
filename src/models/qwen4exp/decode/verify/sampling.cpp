@@ -22,52 +22,6 @@
 namespace basalt::core {
 using namespace verify_detail;
 
-bool Verifier::set_logit_bias(const std::vector<float>& bias, std::string& err) {
-    if (next_ && !next_->set_logit_bias(bias, err)) return false;
-    if (next_) return true;   // an earlier stage: the head, and so the sampling, is on the last one
-    const OnDevice on_device(device_);
-    if (!bias.empty() && bias.size() != (size_t) n_vocab_) {
-        err = "logit_bias: the vocabulary size does not match";
-        return false;
-    }
-    if (bias != logit_bias_host_ && !bias.empty()) {
-        const size_t bytes = bias.size() * sizeof(float);
-        if ((!logit_bias_device_ && cudaMalloc((void**) &logit_bias_device_, bytes) != cudaSuccess) ||
-            // on cs_, the stream the draws run on: a plain cudaMemcpy does not order against it
-            cudaMemcpyAsync(logit_bias_device_, bias.data(), bytes, cudaMemcpyHostToDevice, cs_) != cudaSuccess) {
-            err = "logit_bias: the upload failed";
-            return false;
-        }
-    }
-    logit_bias_host_ = bias;
-    sampling_.logit_bias = bias.empty() ? nullptr : logit_bias_device_;
-    return true;
-}
-
-bool Verifier::set_slot_bias(int slot, const float* bias, uint64_t gen, std::string& err) {
-    if (next_) return next_->set_slot_bias(slot, bias, gen, err);   // an earlier stage: the sampling is on the last one
-    if (slot < 0 || slot >= (int) slot_sp_.size()) {
-        err = "logit_bias: no such slot";
-        return false;
-    }
-    if (slot_bias_.size() < slot_sp_.size()) slot_bias_.resize(slot_sp_.size());
-    SlotBias& sb = slot_bias_[(size_t) slot];
-    sb.on = bias != nullptr;
-    if (bias == nullptr || sb.gen == gen) return true;
-    const OnDevice on_device(device_);
-    const size_t bytes = (size_t) n_vocab_ * sizeof(float);
-    // on cs_: the windows already queued draw with the slot's previous contents, the next one with these
-    if ((sb.d == nullptr && cudaMalloc((void**) &sb.d, bytes) != cudaSuccess) ||
-        cudaMemcpyAsync(sb.d, bias, bytes, cudaMemcpyHostToDevice, cs_) != cudaSuccess) {
-        sb.on = false;
-        sb.gen = 0;
-        err = "logit_bias: the slot's upload failed";
-        return false;
-    }
-    sb.gen = gen;
-    return true;
-}
-
 int Verifier::head_keep() const {
     using namespace basalt::kernels;
     if (!head_sampling_) return 1;   // the recorded greedy pick only
@@ -176,7 +130,6 @@ bool Verifier::resample_row(int t, int64_t pos0, const uint32_t* allow_mask, siz
     int hist_n = 0;
     if (last_batch_ && t < last_t_) {
         sp = slot_sp_[(size_t) last_rows_[t]];
-        sp.logit_bias = slot_bias_of(last_rows_[t]);
         sp.counter = (uint64_t) last_pos_b_[t];
         if (bh_d_ != nullptr && sp.penalty_last_n > 0) { hist = bh_d_ + (size_t) t * (size_t) bh_len_; hist_n = bh_len_; }
         else sp.penalty_last_n = 0;

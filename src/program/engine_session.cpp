@@ -28,6 +28,12 @@ namespace {
 using Clock = std::chrono::steady_clock;
 double secs(Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double>(b - a).count(); }
 
+void read_expert_counts(Done& d, const std::vector<std::string>& fields, size_t first) {
+    if (fields.size() <= first + 1) return;
+    d.hits = std::atoll(fields[first].c_str());
+    d.lookups = std::atoll(fields[first + 1].c_str());
+}
+
 // Follows the engine's log file while the start waits for READY and prints the load summary.
 class LogFollower {
 public:
@@ -196,7 +202,7 @@ bool Engine::request(const std::string& keys, long long max_new, const std::vect
             d.accepted = std::atoll(f[6].c_str());
             d.offered = std::atoll(f[7].c_str());
             if (f.size() > 8) d.reused = std::atoll(f[8].c_str());
-            if (f.size() > 10) { d.hits = std::atoll(f[9].c_str()); d.lookups = std::atoll(f[10].c_str()); }
+            read_expert_counts(d, f, 9);
             if (f.size() > 14) d.read_n = std::atoll(f[14].c_str());
             return finish_request(d, token_ids);
         } else if (line.rfind("ERR", 0) == 0) {
@@ -209,7 +215,7 @@ bool Engine::request(const std::string& keys, long long max_new, const std::vect
 }
 
 // The request in slot 0 (BGEN): its prompt read and first token until BADM, then its windows until BDONE <slot> <n> <finish>
-// <ms> <accepted> <offered> <windows>, whose time is the decode's (from the admission on).
+// <ms> <accepted> <offered> <windows> [<hits> <lookups> <offloaded>], whose time is the decode's (from the admission on).
 bool Engine::slot_request(const std::string& keys, long long max_new, const std::vector<int64_t>& ids, Done& d,
                           std::vector<int32_t>* token_ids) {
     d = Done{};
@@ -234,15 +240,9 @@ bool Engine::slot_request(const std::string& keys, long long max_new, const std:
             double ms = 0;
             if (is >> read >> total >> ms) d.prompt_ms = ms;
         } else if (line.rfind("DONE ", 0) == 0) {
-            // Admission reports its own expert counts, including requests that end at BADM.
-            std::istringstream is(line);
-            std::string field;
-            for (int i = 0; i < 9; ++i) is >> field;
-            long long hits, lookups;
-            if (is >> hits >> lookups) {
-                d.hits = hits;
-                d.lookups = lookups;
-            }
+            // Admission reports its own expert counts, including requests that end at BADM. BDONE adds the slot
+            // windows after it (Hexa sums both; Basalt takes DONE's only for a request that ends at BADM).
+            read_expert_counts(d, split(line, ' '), 9);
         } else if (line.rfind("BADM 0 ", 0) == 0) {
             if (d.prompt_ms <= 0) d.prompt_ms = secs(t0, Clock::now()) * 1000.0;
             if (line == "BADM 0 0") {   // done at its first token

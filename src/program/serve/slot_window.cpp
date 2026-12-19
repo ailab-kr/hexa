@@ -2,6 +2,7 @@
 #include "slot_window.hpp"
 #include "batch_plan.hpp"
 #include "logprobs.hpp"
+#include "prompt_parts.hpp"
 #include "state.hpp"
 
 #include "basalt/core/diag.hpp"
@@ -29,13 +30,13 @@ void Runtime::slot_window_begin(int b, SlotWin& w, int limit) {
     basalt::model::ModelSession& s = slot_session(b);
     w.reading = !sl.pend.empty();
     if (w.reading) {   // forced rows as the solo request reads them (SessionRequest::read_windows): the anchor and the next ones
-        w.T = (int) std::min<int64_t>((int64_t) s.max_window(), (int64_t) sl.pend.size());
+        w.T = folded_prompt_rows(sl.p, (int64_t) sl.pend.size(), sl.pend_check, s.max_window());
         auto& first = slot_sampling[(size_t) b];
         // A short tail normally needs a prompt-only pass and a second pass
         // on its final token. Keep checkpoints and history-dependent sampling
         // on the separate path. Never cross a session boundary.
         const int cap = s.window_limit(sl.p);
-        if (bs.size() == 1 && !sl.pend_check && sl.produced == 0 && s.sample_prompt_tail() &&
+        if (bs.size() == 1 && sl.pend_check < 0 && sl.produced == 0 && s.sample_prompt_tail() &&
             w.T == (int) sl.pend.size() && w.T < std::min(s.max_window(), limit) &&
             (cap <= 0 || w.T < cap) && sl.p + w.T < slot_context(b) &&
             first.greedy && first.think_temperature < 0 && sl.lp_top < 0 && !(sl.guard && sl.guard->on()) &&
@@ -293,6 +294,7 @@ bool Runtime::slot_window_accept(int b, SlotWin& w) {
             }
             out_[(size_t) miss] = y;
             emit_a = a = miss;
+            ++sl.grammar_resamples;
             // If the masked pick equals the next already-verified linear draft token, rows miss+1.. ran on the exact
             // same prefix, KV state, penalty history, and RNG counter; keep accepting and scanning them in this pass.
             const bool y_eos = std::find(o.eos_ids.begin(), o.eos_ids.end(), (int64_t) y) != o.eos_ids.end();
@@ -387,6 +389,11 @@ void Runtime::slot_window_emit(int b, SlotWin& w) {
     }
     gap_emit_ms += emit_ms_w;
     if (auto& timing = bs[(size_t) b].decode_timing) timing->emit_ms += emit_ms_w;
+    if (auto& first = bs[(size_t) b].first_token_timing; first && !first->emitted && !w.line.empty()) {
+        // the time before this window's round is the wait for a batch round
+        if (w.round0 >= first->last) first->mark(FirstTokenTiming::Other, w.round0);
+        first->first_token(Clock::now());
+    }
 }
 
 // The tokens go out while the drafts run; then the drafts are read, and the slot ends or goes on.
@@ -396,9 +403,20 @@ bool Runtime::slot_window_end(int b, SlotWin& w) {
     const int T = w.T, a = w.a;
     const char* fin = w.fin;
     if (w.reading) {   // the prompt read: its turn checkpoint, as the solo request takes it
-        if (sl.pend.empty() && sl.pend_check && !slot_turn_checkpoint(b)) {
-            std::printf("ERR saving a conversation checkpoint failed: %s\n", err.c_str());
-            return false;
+        auto& first = sl.first_token_timing;
+        if (first && !first->emitted) {
+            if (w.round0 >= first->last) first->mark(FirstTokenTiming::Other, w.round0);
+            first->mark(FirstTokenTiming::Windows, Clock::now());
+            ++first->windows;
+        }
+        if (sl.p == sl.pend_check) {
+            if (!slot_turn_checkpoint(b)) {
+                std::printf("ERR saving a conversation checkpoint failed: %s\n", err.c_str());
+                return false;
+            }
+            // The reply header can advance the same state on a different stream. Let the snapshot land first.
+            if (!sl.pend.empty()) ckd_finish();
+            if (first && !first->emitted) first->mark(FirstTokenTiming::Checkpoint, Clock::now());
         }
         sl.gap_armed = false;   // the first window after a read is not judged
         return true;
@@ -555,6 +573,8 @@ bool Runtime::end_slot(int b, const char* fin) {
                           (double) (adapt.out_bytes - timing.adapt0.out_bytes) / 1048576.0);
     }
     if (!sl.sum_prompt.empty()) {   // the request's summary, as a solo request prints it
+        if (sl.first_token_timing && sl.first_token_timing->emitted)
+            basalt::log::info("basalt serve", "%s", sl.first_token_timing->line().c_str());
         basalt::log::info("basalt serve", "%s, %lld generated in %.0f ms (%.1f tok/s), drafts accepted %lld of %lld, %zu checkpoints%s",
                           sl.sum_prompt.c_str(), (long long) sl.produced, all_ms, all_ms > 0 ? 1000.0 * sl.produced / all_ms : 0.0,
                           (long long) (sl.sum_drafts_accepted + sl.drafts_accepted), (long long) (sl.sum_drafts_offered + sl.drafts_offered),
@@ -570,8 +590,12 @@ bool Runtime::end_slot(int b, const char* fin) {
     sl.cached = !was_swapped && o.prompt_cache > 0;
     if (!sl.cached) drop_slot(b);
     sl.idle_busy = busy_now();
+    sl.idle_wall = Clock::now();
+    if (sl.guard != nullptr) log_grammar_counts(*sl.guard, sl.grammar_resamples);
     sl.guard.reset();
+    sl.grammar_resamples = 0;
     sl.decode_timing.reset();
+    sl.first_token_timing.reset();
     return true;
 }
 
@@ -590,6 +614,14 @@ void Runtime::release_unheld_slots() {
         if (sl.active || sl.cached || (b == 0 && slot0_solo() && (live_ok || !checks.empty()))) continue;
         drop_slot(b);
     }
+}
+
+void Runtime::log_grammar_counts(const basalt::program::grammar::Guard& g, int64_t resamples) {
+    basalt::log::info("basalt grammar",
+                      "%lld windows checked, %lld masked resamples, %lld drafts pruned, %lld forced, %.3f ms in grammar code (%.2f us/window)",
+                      (long long) g.windows(), (long long) resamples,
+                      (long long) g.drafts_pruned(), (long long) g.drafts_proposed(), g.ms(),
+                      g.windows() > 0 ? g.ms() * 1000.0 / (double) g.windows() : 0.0);
 }
 
 }  // namespace basalt::program::serve
