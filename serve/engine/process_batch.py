@@ -395,7 +395,8 @@ class EngineBatch:
                         self._note_first_reused(first, last0)
                         # BADM 1 already emitted token one. BDONE replaces DONE's counters
                         # and reports only slot windows. BADM 2 has no admission token.
-                        if (cont and not self._ctl_result[2] and self.last is not before_admission
+                        no_token = len(self._ctl_result) > 2 and self._ctl_result[2]
+                        if (cont and not no_token and self.last is not before_admission
                                 and isinstance(self.last, dict)):
                             carry[2] += self.last.get("windows") or 0
                         phase = "slot" if cont else "none"
