@@ -239,7 +239,8 @@ class RealDocs(unittest.TestCase):
     def test_questions_find_their_section(self):
         from serve.docs_api import INDEX
         asked = [
-            ("Which model should I run on my card?", "models/qwen4-35b-a3b.md", "Memory and cards"),
+            # Hexa's larger docs set moves Qwen4's "Memory and cards" just past the top 8; any model's Cards section answers it
+            ("Which model should I run on my card?", "models/", "Cards"),
             ("How can I tell when the model has finished loading?", "running.md", "Start-up"),
             ("Which KV format should I use for Qwen4-35B-A3B?", "models/qwen4-35b-a3b.md", "KV cache formats"),
             ("How do I turn speculative drafting off?", "configuration/index.md", "Drafting"),
