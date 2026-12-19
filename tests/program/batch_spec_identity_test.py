@@ -19,6 +19,9 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from batch_identity import run_slots as batch_slots  # noqa: E402
+
 PROMPTS = ("conv", "struct", "prose")
 
 
@@ -39,10 +42,13 @@ class Engine:
     def __init__(self, cmd: list[str], log_path: Path):
         self.log = open(log_path, "w")
         self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True, bufsize=1)
+        self.info = set()
         while True:
             line = self.p.stdout.readline()
             if not line:
                 raise RuntimeError(f"engine exited before READY (see {log_path})")
+            if line.startswith("INFO "):
+                self.info.update(line.split()[1:])
             if line.startswith("READY"):
                 break
 
@@ -69,42 +75,7 @@ class Engine:
 
 
 def run_slots(eng: Engine, jobs: list[tuple[int, str]], max_new: int) -> dict[int, list[int]]:
-    toks: dict[int, list[int]] = {b: [] for b, _ in jobs}
-    live: set[int] = set()
-    accepted = {b: 0 for b, _ in jobs}
-
-    def handle(line: str, admitting: int) -> int | None:
-        f = line.split()
-        if not f:
-            return None
-        if f[0] == "T" and admitting >= 0:
-            toks[admitting].append(int(f[1]))
-        elif f[0] == "BT":
-            b = int(f[1])
-            toks[b].extend(int(x) for x in f[2:])
-            # A BT line is one window. Its first pick needs no accepted draft.
-            accepted[b] += max(0, len(f) - 3)
-        elif f[0] == "BDONE":
-            b = int(f[1])
-            if int(f[5]) != accepted[b]:
-                raise AssertionError(f"slot {b} reported {f[5]} accepted drafts, emitted {accepted[b]} extra picks")
-            live.discard(b)
-        elif f[0] == "BADM":
-            b = int(f[1])
-            if f[2] != "0":
-                live.add(b)
-            return b
-        elif f[0] == "ERR":
-            raise RuntimeError(line)
-        return None
-
-    for b, ids in jobs:
-        eng.send(f"BGEN {b} {max_new} {ids}")
-        while handle(eng.read(), b) != b:
-            pass
-    while live:
-        handle(eng.read(), -1)
-    return toks
+    return batch_slots(eng, jobs, max_new, check_accepted=True)[0]
 
 
 def main() -> int:
@@ -123,6 +94,8 @@ def main() -> int:
     fixtures = Path(args.fixtures) if args.fixtures else default_fixtures(args.model)
     flag = "--max-running"
     slot_counts = [int(x) for x in args.slots.split(",") if x.strip()]
+    if not slot_counts or min(slot_counts) < 1 or args.tokens < 1:
+        ap.error("--slots and --tokens must be positive")
 
     with tempfile.TemporaryDirectory(prefix="basalt_batch_spec_") as tmp:
         tmp_dir = Path(tmp)

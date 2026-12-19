@@ -24,7 +24,7 @@ void check(bool ok, const std::string& what, const std::string& got = "") {
 }
 
 // The stand-in: `--serve ok` logs a warning and an error line, then serves; `--serve die` logs an error line and exits;
-// `--serve lossy` starts as an engine with --route-tail-skip 7 does.
+// `--serve lossy` starts as an engine with --route-tail-skip 7 does. `--serve continuous` serves requests in slot 0.
 int stand_in(const std::string& mode) {
     if (mode == "ids") {
         std::cout << "INFO batch_slots=1\nREADY 4096 stop\n" << std::flush;
@@ -39,6 +39,21 @@ int stand_in(const std::string& mode) {
                 std::cout << "BADM 0 2\nBT 0 1 2 3 4 5\nBDONE 0 5 length 3 1 2 3 11 15 7\n";
             else std::cout << "BT 0 3 bogus\nBDONE 0 1 stop 2 0 0 1\n";
             std::cout << std::flush;
+        }
+        return 0;
+    }
+    if (mode == "continuous") {
+        std::printf("INFO batch_slots=1 continuous=1\nREADY 4096 stop\n");
+        std::fflush(stdout);
+        int run = 0;
+        for (std::string line; std::getline(std::cin, line);) {
+            if (line == "QUIT") break;
+            if (line.rfind("BGEN 0 ", 0) != 0) return 1;
+            std::printf("T 7\nDONE 1 3 2.0 1.0 length 0 0 0 4 5 0 0 0.0 3 1 1\n");
+            // A missed CRLF terminator must fail the test instead of waiting for a BDONE that never comes.
+            if (++run == 3) std::printf("BADM 0 0\r\nERR read past BADM\n");
+            else std::printf("BADM 0 1\nBT 0 8\nBT 0 9\nBDONE 0 3 stop 20.0 0 2 2%s\n", run == 1 ? " 27 30 4" : "");
+            std::fflush(stdout);
         }
         return 0;
     }
@@ -156,6 +171,25 @@ int main(int argc, char** argv) {
         const bool up = e.start(self, {"lossy"}, log, err);
         check(up, "a start with lossy flags is a start", err);
         check(e.info["lossy"] == "--route-tail-skip", "the lossy flags are read from INFO", e.info["lossy"]);
+        e.stop();
+        std::filesystem::remove(log);
+    }
+    {
+        const std::string log = dir + "/engine_session_test_continuous.log";
+        basalt::program::Engine e;
+        basalt::program::Done d;
+        std::string err;
+        const bool up = e.start(self, {"continuous"}, log, err);
+        check(up, "a continuous engine starts", err);
+        if (up) {
+            // Hexa sums the admission's DONE counts and the slot windows' BDONE counts (Basalt keeps BDONE's alone)
+            check(e.request("", 8, {1, 2, 3}, d) && d.hits == 31 && d.lookups == 35,
+                  "DONE and BDONE expert counts are summed", d.err);
+            check(e.request("", 8, {1, 2, 3}, d) && d.hits == 4 && d.lookups == 5,
+                  "a short BDONE keeps the admission's expert counts", d.err);
+            check(e.request("", 1, {1, 2, 3}, d) && d.hits == 4 && d.lookups == 5,
+                  "CRLF admission end keeps DONE's expert counts", d.err);
+        }
         e.stop();
         std::filesystem::remove(log);
     }

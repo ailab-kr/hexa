@@ -254,24 +254,15 @@ public:
     void set_sampling(const basalt::kernels::SamplerParams& sp) {
         sampling_ = sp;   // row t of a window at pos0 draws Philox(seed, pos0 + t): see run()
         phase_.reset(sp.think_temperature, sp.think_close_id, sp.think_close_seq, sp.think_close_seq_n);
-        sampling_.logit_bias = logit_bias_host_.empty() ? nullptr : logit_bias_device_;
         if (next_) next_->set_sampling(sp);
     }
     /// The sampler's buffers for a list longer than its top_k kernels keep (top_k 0, or above 64), on the stream the
     /// head samples on (the last stage's); false with `err` when the memory cannot be had.
     bool reserve_wide_sampler(std::string& err);
-    /// A list longer than the top_k kernels keep reads every row's logit: a two-stage head (exact only near the top,
+    /// A wide list or a logit bias needs every logit: a two-stage head (exact only near the top,
     /// q6k_vhead, or a Q8_0 head's screened window, q80p_vhead) is run again exactly over the window's T columns, the
     /// plain kernel's bits.  Other heads, or a window whose head was exact: nothing.
     bool exact_head_rows(int T, std::string& err);
-    /// One request's token bias (one float per vocabulary entry, added to the logits before the sampler chain); empty
-    /// clears it.  Applies to this verifier's own sampling only: the drafter never sees it.  Call before set_sampling;
-    /// copied to the final stage's device only when it changed.
-    bool set_logit_bias(const std::vector<float>& bias, std::string& err);
-    /// A slot's token bias for its rows of the next batch windows (`n_vocab` floats, as set_logit_bias); null: the slot
-    /// draws without one.  `gen` names the contents: the same `gen` keeps the copy on the device, a new one uploads it.
-    /// Kept on the final stage, like the slot's sampling; the other slots' rows never read it.
-    bool set_slot_bias(int slot, const float* bias, uint64_t gen, std::string& err);
     /// Draws row `t` of the window just run again under optional packed allow bitmask `allow_mask` (`n_words` uint32_t
     /// words; bit 0 bans) and optional per-token `bias` (`n_vocab` floats, overriding the request's logit_bias for this
     /// draw when non-null), keeping penalties, filters and position draw. `pos0` is the window's first position; a
@@ -485,7 +476,8 @@ public:
         df_taps_ = taps;
         df_ld_ = ld;
         df_layers_ = std::move(layers);
-        if (df_taps_ev_ == nullptr) (void) cudaEventCreateWithFlags(&df_taps_ev_, cudaEventDisableTiming);
+        if (lb_ == 0 && next_ == nullptr && df_taps_ev_ == nullptr)
+            (void) cudaEventCreateWithFlags(&df_taps_ev_, cudaEventDisableTiming);
     }
     /// A solo window's graph records this once its layers (so its taps) are done (a one-card chain of one stage, its
     /// windows without the device-planned MoE tail), else null: the block drafter's commit of the window's rows may
@@ -610,16 +602,6 @@ private:
     /// Instantiates a finished batch capture as the executable of a new key.
     bool instantiate_batch(cudaGraphExec_t& ex, cudaGraph_t graph, std::string& err, bool priority = false);
     std::vector<basalt::kernels::SamplerParams> slot_sp_;
-    struct SlotBias {
-        float* d = nullptr;   ///< the slot's bias on the device, n_vocab floats
-        uint64_t gen = 0;     ///< the contents d holds, 0: none
-        bool on = false;      ///< the slot's rows draw with it
-    };
-    std::vector<SlotBias> slot_bias_;
-    const float* slot_bias_of(int slot) const {
-        if (slot < 0 || (size_t) slot >= slot_bias_.size() || !slot_bias_[(size_t) slot].on) return nullptr;
-        return slot_bias_[(size_t) slot].d;
-    }
     std::vector<int32_t> slot_rope_off_;
     int32_t solo_rope_off_ = 0;
     /// The sampled slots' rows of the last batch window.  `sync` false queues the sampling and leaves the wait to the caller
@@ -676,8 +658,6 @@ private:
     void pick_ple_dev();
     bool head_sampling_ = true;          ///< set_head_sampling
     bool draft_probe_ = false;           ///< set_draft_probe
-    std::vector<float> logit_bias_host_;
-    float* logit_bias_device_ = nullptr;
     std::vector<float> row_bias_shadow_;    ///< last successfully uploaded redraw bias, per verifier
     float* row_bias_device_ = nullptr;      ///< resample_row's per-row bias override (e.g. ScriptGuard)
     uint32_t* row_mask_device_ = nullptr;   ///< resample_row's packed allow bitmask

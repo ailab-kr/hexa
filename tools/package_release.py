@@ -20,7 +20,7 @@ import tarfile
 import zipfile
 from pathlib import Path
 
-EXECUTABLES = ("basalt", "basalt-bench", "basalt-vision")
+EXECUTABLES = ("basalt", "basalt-bench", "basalt-device", "basalt-vision")
 TOOLS = ("tools/tokenizer.py", "tools/model_file.py", "tools/migrations/config_v1_to_v2.py")
 TOOLS += ("tools/compare_exact_speed.py", "tools/evaluate_exact.py",
           "tools/evaluate_load.py", "tools/evaluate_replay.py", "tools/merge_expert_profiles.py",
