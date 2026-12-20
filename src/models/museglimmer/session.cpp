@@ -121,6 +121,7 @@ bool Shared::init(const MuseGlimmerModel& m, int rows, bool main, std::string& e
             cudaMemcpy(h_bounds, t.data() + R, (size_t) (R + 1) * 8, cudaMemcpyHostToDevice) != cudaSuccess)
             ok = false;
         mmq = std::make_unique<basalt::prefill::mmq::Context>();
+        if (m.host_embd() && (!m.embed_stage_init(es, 128) || !m.embed_stage_init(es_draft, 128))) ok = false;
     }
     if (ok && ws.tickets_n && cudaMemset(ws.tickets, 0, ws.tickets_n * 4) != cudaSuccess) ok = false;
     if (ok && m.has_drafter() && cudaEventCreateWithFlags(&draft_done, cudaEventDisableTiming) != cudaSuccess) ok = false;

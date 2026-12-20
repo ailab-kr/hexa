@@ -24,6 +24,8 @@ namespace basalt::models::museglimmer {
 constexpr int64_t kDefaultContext = 8192;
 /// Rows of a prompt chunk (prompt.hpp): a window layer's ring holds its window and a chunk.
 constexpr int kChunk = 2048;
+/// [hybrid] rows of a prompt chunk when the MLP's matrices are GGUF blocks (the prompt path's buffers are this many rows)
+constexpr int kHybridChunk = 512;
 /// The layers whose residual outputs the DFlash 2 drafter reads (its target_layer_ids), tap j after layer kTapLayers[j].
 constexpr int kTaps = 5;
 constexpr int kTapLayers[kTaps] = {1, 13, 25, 37, 49};
@@ -81,6 +83,11 @@ public:
     bool has_drafter() const { return draft_ != nullptr; }
     /// [hybrid] the MLP's matrices are GGUF blocks (BASALT_GLIMMER_FFN_GGUF): windows run them through MMQ, prompts as windows
     bool hybrid() const { return !pack_.overlay.empty(); }
+    /// [hybrid] the embedding table stays in host memory (EmbedStage)
+    bool host_embd() const { return !embd_host_.empty(); }
+    bool embed_stage_init(EmbedStage& s, int rows) const;
+    /// Tokens 0..n-1's rows into the stage's table, copied on `st` (waits for the stage's last copy first).
+    void embed_stage(EmbedStage& s, const int32_t* tokens, int n, cudaStream_t st) const;
     const DraftWeights& drafter() const { return *draft_; }
     /// What the sessions share (session_internal.hpp's Shared): made by the first, gone with the last.
     std::weak_ptr<void>& shared() { return shared_; }
@@ -132,6 +139,7 @@ private:
     std::vector<std::pair<int, void*>> dev_; ///< every device allocation and its device, freed with the model
     int load_dev_ = 0;                       ///< the device mat()/norm()/device_buf() allocate on (the layer's card)
     Mat embd_, head_;
+    std::vector<uint8_t> embd_host_;   // [hybrid] the embedding's planes
     std::unique_ptr<DraftWeights> draft_;
     float* output_norm_ = nullptr;
     std::vector<RopeTab> rope_swa_;          ///< per card

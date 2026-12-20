@@ -273,6 +273,45 @@ bool MuseGlimmerModel::mat(const std::string& name, int64_t rows, int64_t K, cor
     return m.scale != nullptr;
 }
 
+bool MuseGlimmerModel::embed_stage_init(EmbedStage& s, int rows) const {
+    namespace np = basalt::kernels::nvfp4p;
+    const size_t nb = np::bytes(rows, geo().n_embd);
+    cudaEvent_t ev = nullptr;
+    void *dev = nullptr, *host = nullptr, *iota = nullptr;
+    if (cudaMalloc(&dev, nb) != cudaSuccess || cudaMalloc(&iota, (size_t) rows * 4) != cudaSuccess || cudaMallocHost(&host, nb) != cudaSuccess ||
+        cudaEventCreateWithFlags(&ev, cudaEventDisableTiming) != cudaSuccess) {
+        cudaGetLastError();
+        return false;
+    }
+    std::memset(host, 0, nb);
+    cudaMemset(dev, 0, nb);
+    std::vector<int32_t> t((size_t) rows);
+    for (int i = 0; i < rows; ++i) t[(size_t) i] = i;
+    cudaMemcpy(iota, t.data(), t.size() * 4, cudaMemcpyHostToDevice);
+    s.dev = (uint8_t*) dev, s.host = (uint8_t*) host, s.iota = (int32_t*) iota, s.ev = ev, s.rows = rows;
+    return true;
+}
+
+void MuseGlimmerModel::embed_stage(EmbedStage& s, const int32_t* tokens, int n, cudaStream_t st) const {
+    namespace np = basalt::kernels::nvfp4p;
+    const int64_t K = geo().n_embd, V = embd_.rows, half = K / 2, g4 = K / 64;
+    cudaEventSynchronize((cudaEvent_t) s.ev);
+    const uint8_t* src = embd_host_.data();
+    const uint8_t* ssc = src + np::scale_offset(V, K);
+    uint8_t* dsc = s.host + np::scale_offset(s.rows, K);
+    n = std::min(n, s.rows);
+    for (int i = 0; i < n; ++i) {
+        int64_t r = tokens[i];
+        if (r < 0 || r >= V) r = 0;
+        std::memcpy(s.host + (size_t) i * half, src + (size_t) r * half, (size_t) half);
+        const uint8_t* a = ssc + (size_t) (r / 128) * g4 * 512 + (r & 31) * 16 + ((r & 127) >> 5) * 4;
+        uint8_t* b = dsc + (size_t) (i / 128) * g4 * 512 + (i & 31) * 16 + ((i & 127) >> 5) * 4;
+        for (int64_t j = 0; j < g4; ++j) std::memcpy(b + j * 512, a + j * 512, 4);
+    }
+    cudaMemcpyAsync(s.dev, s.host, np::bytes(s.rows, K), cudaMemcpyHostToDevice, st);
+    cudaEventRecord((cudaEvent_t) s.ev, st);
+}
+
 uint64_t attach_bytes(const Pack& pack, int64_t context, KvType kv, int sessions);
 
 uint64_t shared_bytes(const Geometry& g, int64_t context, KvType kv, int sessions) {
@@ -321,7 +360,22 @@ model::Result MuseGlimmerModel::plan(const model::LoadRequest& req, core::LoadPl
     const int64_t E = g.n_embd, Vr = g.vocab_rows();
     const int64_t qd = (int64_t) g.n_head * g.hd, kd = (int64_t) g.n_kv * g.hd;
 
-    if (!mat("token_embd", Vr, E, reads, file, embd_, err) || !mat("output", Vr, E, reads, file, head_, err)) return fail(err);
+    if (pack_.geo.hybrid) {   // the embedding's planes in host memory: a call's rows are gathered to the card (embed_stage)
+        const TensorRef* t = pack_.find("token_embd.weight");
+        if (!t || t->type != kTypeNvfp4Planes || t->bytes != (uint64_t) basalt::kernels::nvfp4p::bytes(Vr, E)) return fail("token_embd.weight is not NVFP4_PLANES");
+        embd_host_.resize(t->bytes);
+        core::LoadItem it;
+        it.file = file;
+        it.off = t->offset;
+        it.bytes = t->bytes;
+        it.host = embd_host_.data();
+        reads.add(it);
+        embd_.w = nullptr, embd_.rows = Vr, embd_.K = E;
+        if (!(embd_.scale = small_f32("token_embd.scale", reads, file, err))) return fail(err);
+    } else if (!mat("token_embd", Vr, E, reads, file, embd_, err)) {
+        return fail(err);
+    }
+    if (!mat("output", Vr, E, reads, file, head_, err)) return fail(err);
     // [split] the final norm runs in the last layer's ffn_end: on that layer's card
     load_dev_ = device_of(card_of(g.n_layers - 1));
     if (!(output_norm_ = norm("output_norm.weight", false, err))) return fail(err);
@@ -551,6 +605,7 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
     c.total = ask.cards[0].total;
     for (const auto& [name, t] : pack.tensors) {
         if (name.starts_with("dflash.")) continue;   // the drafter's, below
+        if (pack.geo.hybrid && name == "token_embd.weight") continue;   // in host memory
         if (t.type == kTypeBF16) {   // a norm: its fp32 factors
             c.weights += core::cuda_malloc_bytes(t.bytes * 2);
             continue;

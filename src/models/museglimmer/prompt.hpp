@@ -9,6 +9,7 @@
 
 #include "basalt/models/museglimmer/kernels.hpp"
 #include "models/museglimmer/split_blas.hpp"
+#include "basalt/prefill/moe_mmq.hpp"
 
 #include <cuda_runtime.h>
 
@@ -84,6 +85,14 @@ private:
     float* gs_ = nullptr;                                       // and its token scales [C]
     void* a4d_ = nullptr;                                       // the SwiGLU as the down product's FP4 input [C][n_ff]
     float* gsd_ = nullptr;                                      // and its token scales [C]
+    // [hybrid] the MLP through MMQ: gate and up rows [C][n_ff], the q8_1 rows of its input and of the SwiGLU, an identity
+    // table [C] and the chunk's bounds {0, rows}
+    float *hg_ = nullptr, *hu_ = nullptr;
+    void *xq_e_ = nullptr, *xq_h_ = nullptr;
+    int32_t *ids_ = nullptr, *bounds_ = nullptr;
+    int32_t hb_[2] = {0, 0};
+    EmbedStage es_;
+    std::unique_ptr<basalt::prefill::mmq::Context> mmq_;
     uint16_t* wb_ = nullptr;                                    // product's (the drafter's matrices)
     static constexpr size_t kBlasWorkspace = 32u << 20;
     void* blas_ = nullptr;                                      // cublasHandle_t

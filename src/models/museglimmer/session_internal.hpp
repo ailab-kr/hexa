@@ -75,6 +75,7 @@ struct Shared {
     void *nq_e = nullptr, *nq_h = nullptr;   // the same rows as q8_1 columns (native_mmvq's and iq3_window's layout)
     int32_t *h_ids = nullptr, *h_bounds = nullptr;
     std::unique_ptr<basalt::prefill::mmq::Context> mmq;
+    EmbedStage es, es_draft;   // the rows of a window and of the drafter's block (the table is in host memory)
     int32_t* tree = nullptr;                                             // a tree window's key tables [kRows][kTreeSlots], then its rows' depths [kRows]
     model::BatchShared batch;
     DraftScratch draft;                                                  // with a drafter (drafter.hpp)
@@ -91,6 +92,7 @@ struct Shared {
 class Session final : public model::BatchSession {
 public:
     explicit Session(MuseGlimmerModel& m) : m_(m), g_(m.geo()) {}
+    std::vector<int32_t> emb_tok_;   // [hybrid] a drafter pass's tokens on the host (embed_stage)
     // session.cpp
     ~Session() override;
     bool init(std::string& err);

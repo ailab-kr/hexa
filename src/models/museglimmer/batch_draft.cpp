@@ -61,6 +61,10 @@ model::Result Session::draft_blocks(Session* const* ss, const int32_t* anchors, 
             ds.tok_h[0] = anchors[i];
             for (int t = 1; t < B; ++t) ds.tok_h[t] = dg.mask_id;
             cudaMemcpyAsync(d.tok + r0[k], ds.tok_h, (size_t) B * 4, cudaMemcpyHostToDevice, s);
+            if (m_.host_embd()) {
+                if (emb_tok_.size() < (size_t) (r0[k] + B)) emb_tok_.resize((size_t) (r0[k] + B));
+                for (int t = 0; t < B; ++t) emb_tok_[(size_t) r0[k] + (size_t) t] = ds.tok_h[t];
+            }
             cudaMemcpyAsync(ds.anchor, ds.tok_h, 4, cudaMemcpyHostToDevice, s);
             upload_positions(ds.pos_h, d.bpos + (size_t) r0[k] * 3, B, pos[i], s);
             seg[k] = {ds.dk.data(), ds.dv.data(), pos[i], B, ds.cells, ds.from, nullptr};
@@ -80,7 +84,12 @@ model::Result Session::draft_blocks(Session* const* ss, const int32_t* anchors, 
         {
             bk::PdlScope pdl(true, true);
             const Mat& em = m_.embedding();
-            embed_rows(em.w, em.scale, em.rows, d.tok, R, E, g_.rms_eps, d.x, s, false);
+            if (m_.host_embd()) {
+                m_.embed_stage(sh_->es_draft, emb_tok_.data(), R, s);
+                embed_rows(sh_->es_draft.dev, em.scale, sh_->es_draft.rows, sh_->es_draft.iota, R, E, g_.rms_eps, d.x, s, false);
+            } else {
+                embed_rows(em.w, em.scale, em.rows, d.tok, R, E, g_.rms_eps, d.x, s, false);
+            }
             spec::dflash2::Scratch<float> sc;
             sc.x = d.x, sc.xn = d.xn, sc.dyn = d.dyn, sc.bh = d.bh, sc.bq = d.bq, sc.bk = d.bk, sc.bv = d.bv, sc.bqo = d.bqo;
             sc.battn = d.battn, sc.bao = d.bao, sc.tmp = d.tmp, sc.h = d.h, sc.bpos = d.bpos;
