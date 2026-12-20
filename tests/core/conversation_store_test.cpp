@@ -214,6 +214,7 @@ static void write_cases(const std::string& dir, uint64_t id) {
     cleared_store(dir + "-cleared", id);
     failed_write_keeps_stored(dir + "-failed", id);
     index_before_name(dir + "-index", id);
+    failed_allocation_in_load(dir + "-allocload", id);
     stale_match(dir + "-stale", id);
     touched_evicted_last(dir + "-touched", id);
     written_within_budget(dir + "-budget", id);
