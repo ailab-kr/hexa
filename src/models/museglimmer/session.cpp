@@ -1,5 +1,7 @@
 // src/models/museglimmer/session.cpp - a Muse Glimmer session's setup: the forward scratch its sessions share, the session's
 // own buffers, and make_session.
+#include <cstdlib>
+
 #include "models/museglimmer/session_internal.hpp"
 #include "basalt/kernels/native_mmvq.hpp"
 #include "basalt/core/alloc_granule.hpp"
