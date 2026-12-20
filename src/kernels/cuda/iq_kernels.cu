@@ -676,4 +676,6 @@ void gated_mlp_clamped(const NativeExpertLayout& L, float swiglu_limit, const vo
 }
 
 }  // namespace basalt::kernels
+
+#include "iq3_window.cuh"
 #endif  // IQ_DEV_ONLY

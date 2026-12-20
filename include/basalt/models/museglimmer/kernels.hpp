@@ -216,4 +216,7 @@ void ffn_end(const FfnEnd& f, int rows, int width, void* stream);
 /// into the logits (`n` apart).
 void softcap_rows(const float* in, int64_t ld_in, int rows, int64_t n, float mult, float cap, float* out, void* stream);
 
+/// out[i] = float(in[i]) for i < n: a window's bf16 activations widened (exact).
+void bf16_to_f32(const uint16_t* in, float* out, int64_t n, void* stream);
+
 }  // namespace basalt::models::museglimmer

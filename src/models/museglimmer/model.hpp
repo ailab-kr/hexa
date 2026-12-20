@@ -33,6 +33,7 @@ struct Mat {
     const uint8_t* w = nullptr;
     const float* scale = nullptr;
     int64_t rows = 0, K = 0;
+    int type = 45;   ///< NVFP4_PLANES, or (hybrid) the ggml type of its GGUF blocks
 };
 
 struct LayerWeights {
@@ -78,6 +79,8 @@ public:
     const model::LoadRequest& flags() const { return flags_; }
     /// The pack holds a drafter (its dflash.* tensors) and it is loaded (drafter.hpp; --spec 2 or more).
     bool has_drafter() const { return draft_ != nullptr; }
+    /// [hybrid] the MLP's matrices are GGUF blocks (BASALT_GLIMMER_FFN_GGUF): windows run them through MMQ, prompts as windows
+    bool hybrid() const { return !pack_.overlay.empty(); }
     const DraftWeights& drafter() const { return *draft_; }
     /// What the sessions share (session_internal.hpp's Shared): made by the first, gone with the last.
     std::weak_ptr<void>& shared() { return shared_; }
@@ -137,6 +140,7 @@ private:
     std::vector<uint64_t> layer_bytes_;
     KvType kv_ = KvType::F16;
     int device_ = 0, fd_ = -1;
+    int fd2_ = -1;   // [hybrid] the overlay GGUF
     int64_t ctx_ = kDefaultContext;
     std::weak_ptr<void> shared_;
     int64_t kv_floor_ = 0;

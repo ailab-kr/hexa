@@ -2,6 +2,8 @@
 // layers' body and the draw.
 #include "models/museglimmer/session_internal.hpp"
 
+#include <cstdlib>
+
 #include "basalt/core/device_take.hpp"
 #include "basalt/kernels/elementwise.hpp"
 
@@ -42,6 +44,11 @@ bool Session::forward(const int32_t* tokens, int rows, int64_t pos0, int head, s
         cudaMemcpyAsync(x_->tree, tree_h_, (size_t) kRows * (kTreeSlots + 1) * 4, cudaMemcpyHostToDevice, stream_);
     const uint64_t key = ((uint64_t) tree << 62) | ((uint64_t) keys << 16) | ((uint64_t) head << 8) | (uint64_t) rows;
     if (m_.cut().split()) return split_window(rows, head, keys, logits_, key, err) && check(err);
+    static const bool hybrid_graphs = std::getenv("BASALT_GLIMMER_GRAPH") != nullptr;   // measurement: capture MMQ's launches too
+    if (m_.hybrid() && !hybrid_graphs) {   // MMQ's launches are not captured
+        body(rows, head, keys, logits_, tree);
+        return check(err);
+    }
     auto it = graphs_.find(key);
     if (it != graphs_.end()) return it->second.launch(stream_, err) && check(err);
     if (direct_.insert(key).second) {   // a shape's first window runs direct
@@ -166,7 +173,25 @@ void Session::layers(Shared& x, int l0, int l1, int rows, int64_t full_keys, cud
         // the post-attention norm and residual, then the MLP's input
         add_norm_pack(x.x, x.tmp, w.post_attn, g_.post_eps, w.ffn_norm, g_.rms_eps, x.act, rows, E, st);
         // the MLP: gate and up in one call, their SwiGLU out as the down product's bf16 rows
-        {
+        if (w.gate.type != 45) {   // [hybrid] GGUF blocks through MMQ: q8_1 activations, int8 tensor cores
+            namespace mmq = basalt::prefill::mmq;
+            bf16_to_f32((const uint16_t*) x.act, x.hx, (int64_t) rows * E, st);
+            auto run = [&](const Mat& m, const void* xq, float* y) {
+                mmq::Product p;
+                p.w = m.w, p.type = m.type, p.w_rows = m.rows, p.w_cols = m.K;
+                p.expert_bytes = mmq::matrix_bytes(m.type, m.rows, m.K), p.n = 1;
+                p.xq = xq, p.bounds = x.h_bounds + 2 * rows, p.ids = x.h_ids;
+                p.total_rows = rows, p.max_rows = rows, p.opt_rows = rows;
+                p.dst = y, p.ld_dst = m.rows;
+                x.mmq->run(p, st);
+            };
+            mmq::quantize(x.hx, nullptr, x.xq_e, w.gate.type, E, E, rows, st);
+            run(w.gate, x.xq_e, x.hg);
+            if (w.up.type != w.gate.type) mmq::quantize(x.hx, nullptr, x.xq_e, w.up.type, E, E, rows, st);
+            run(w.up, x.xq_e, x.hu);
+            mmq::swiglu_clamped_quantize(x.hg, x.hu, x.xq_h, w.down.type, rows, g_.n_ff, 0.f, st, nullptr, true);
+            run(w.down, x.xq_h, x.mlp);
+        } else {
             wg::Call c;
             c.fmt = wg::Format::Nvfp4;
             c.K = E;
@@ -176,8 +201,8 @@ void Session::layers(Shared& x, int l0, int l1, int rows, int64_t full_keys, cud
             c.epi = wg::Epilogue::SwiGLU;
             c.act_out = x.act_h;
             wg::gemm(c, x.act, rows, x.ws, st);
+            product(x, w.down, x.mlp, E, rows, x.act_h, st);
         }
-        product(x, w.down, x.mlp, E, rows, x.act_h, st);
         FfnEnd fe;
         fe.x = x.x, fe.mlp = x.mlp, fe.n_post = w.post_ffw, fe.eps_post = g_.post_eps, fe.eps = g_.rms_eps;
         if (l + 1 < g_.n_layers) {   // the next layer's attention input, or the final norm

@@ -37,6 +37,8 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include "basalt/prefill/moe_mmq.hpp"
+
 #include <memory>
 #include <optional>
 #include <set>
@@ -66,6 +68,12 @@ struct Shared {
     float* hraw = nullptr;                                               // the head's rows [R][vocab rows]
     float* blog = nullptr;                                               // a batch's logits [R][V]
     int32_t* io = nullptr;                                               // tokens [R], positions [R]
+    // [hybrid] the MLP through MMQ: the widened input rows, the gate and up rows [R][n_ff], the q8_1 rows of the input and of
+    // the SwiGLU's out, an identity table and the bounds {0, r} of r rows at 2 r
+    float *hx = nullptr, *hg = nullptr, *hu = nullptr;
+    void *xq_e = nullptr, *xq_h = nullptr;
+    int32_t *h_ids = nullptr, *h_bounds = nullptr;
+    std::unique_ptr<basalt::prefill::mmq::Context> mmq;
     int32_t* tree = nullptr;                                             // a tree window's key tables [kRows][kTreeSlots], then its rows' depths [kRows]
     model::BatchShared batch;
     DraftScratch draft;                                                  // with a drafter (drafter.hpp)
@@ -117,7 +125,7 @@ protected:
     bool batch_stage(const model::BatchView& v, model::GraphLru<core::CapturedGraph>::Key& key, std::string& err) override;
     bool batch_forward(const model::BatchView& v, std::string&) override;
     // a split runs its windows' graphs itself, one a card (split_window)
-    bool batch_captured() const override { return !m_.cut().split(); }
+    bool batch_captured() const override { return !m_.cut().split() && !m_.hybrid(); }
     void batch_take(const model::BatchView& v, int i) override;
     const int32_t* batch_draw(const model::BatchView& v, int i, std::string& err) override {
         return draw(v.reqs[i], 0, v.head[i], err, v.stream);

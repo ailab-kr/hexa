@@ -6,6 +6,7 @@
 #include "models/museglimmer/drafter.hpp"
 #include "models/museglimmer/prompt.hpp"
 
+#include "basalt/prefill/moe_mmq.hpp"
 #include "basalt/models/vram_reserve.hpp"
 #include "basalt/program/flag_rules.hpp"
 #include "basalt/core/alloc_granule.hpp"
@@ -223,6 +224,30 @@ float* MuseGlimmerModel::small_f32(const std::string& name, core::LoadPlan& read
 bool MuseGlimmerModel::mat(const std::string& name, int64_t rows, int64_t K, core::LoadPlan& reads, int file, Mat& m, std::string& err) {
     namespace nvfp4p = basalt::kernels::nvfp4p;
     const TensorRef* t = pack_.find(name + ".weight");
+    if (t && t->file == 1) {   // [hybrid] GGUF blocks, read by MMQ (which may read past a matrix's last row: zeros there)
+        const uint64_t past = prefill::mmq::read_past_bytes(t->type, K);
+        void* p = device_buf(t->bytes + past);
+        if (!p) {
+            err = "out of device memory loading " + name;
+            return false;
+        }
+        if (past) cudaMemset((uint8_t*) p + t->bytes, 0, past);
+        core::LoadItem it;
+        it.file = reads.file_fd(fd2_);
+        it.off = t->offset;
+        it.bytes = t->bytes;
+        it.dev = p;
+        it.device = load_dev_;
+        reads.add(it);
+        m.w = static_cast<uint8_t*>(p);
+        m.rows = rows;
+        m.K = K;
+        m.type = t->type;
+        m.scale = nullptr;
+        weight_bytes_ += t->bytes;
+        prefill::mmq::load(t->type, rows);
+        return true;
+    }
     if (!t || t->type != kTypeNvfp4Planes || t->bytes != (uint64_t) nvfp4p::bytes(rows, K) || t->shape.size() != 2 ||
         (int64_t) t->shape[0] != K || (int64_t) t->shape[1] != rows || !nvfp4p::fits(rows, K)) {
         err = name + ".weight" + (t ? " is not NVFP4_PLANES [" + std::to_string(rows) + "][" + std::to_string(K) + "]" : " is missing");
@@ -253,7 +278,10 @@ uint64_t attach_bytes(const Pack& pack, int64_t context, KvType kv, int sessions
 uint64_t shared_bytes(const Geometry& g, int64_t context, KvType kv, int sessions) {
     Pack p;
     p.geo = g;
-    return attach_bytes(p, context, kv, sessions) + 256 * kMiB;
+    // [hybrid] the margin beside the scratch (CUDA's own allocations): BASALT_GLIMMER_SLACK_MIB overrides it for measurements
+    uint64_t slack = 256;
+    if (const char* e = std::getenv("BASALT_GLIMMER_SLACK_MIB"); e && *e) slack = (uint64_t) std::max(0, std::atoi(e));
+    return attach_bytes(p, context, kv, sessions) + slack * kMiB;
 }
 
 model::Result MuseGlimmerModel::plan(const model::LoadRequest& req, core::LoadPlan& reads, std::vector<std::unique_ptr<model::ModelSession>>&) {
@@ -284,6 +312,11 @@ model::Result MuseGlimmerModel::plan(const model::LoadRequest& req, core::LoadPl
     fd_ = platform::open_fd_utf8(path);
     if (fd_ < 0) return {model::Status::Error, "museglimmer: cannot open " + path};
     const int file = reads.file_fd(fd_);
+    if (!pack_.overlay.empty()) {
+        fd2_ = platform::open_fd_utf8(pack_.overlay);
+        if (fd2_ < 0) return {model::Status::Error, "museglimmer: cannot open " + pack_.overlay};
+        basalt::log::info("basalt museglimmer", "hybrid: the MLP's matrices from %s", pack_.overlay.c_str());
+    }
     auto fail = [&](const std::string& e) { return model::Result{model::Status::Error, "museglimmer: " + e}; };
     const int64_t E = g.n_embd, Vr = g.vocab_rows();
     const int64_t qd = (int64_t) g.n_head * g.hd, kd = (int64_t) g.n_kv * g.hd;

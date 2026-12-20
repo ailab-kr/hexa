@@ -255,7 +255,20 @@ __global__ void softcap_kernel(const float* __restrict__ in, int64_t ld_in, int6
         out[r * n + i] = cap * tanhf(in[r * ld_in + i] * mult * inv);
 }
 
+__global__ void bf16_widen_kernel(const uint16_t* __restrict__ in, float* __restrict__ out, int64_t n) {
+    bk::pdl_wait();
+    bk::pdl_launch_dependents();
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) out[i] = __uint_as_float((uint32_t) in[i] << 16);
+}
+
 }  // namespace
+
+void bf16_to_f32(const uint16_t* in, float* out, int64_t n, void* stream) {
+    if (n <= 0) return;
+    bk::launch_pdl(bf16_widen_kernel, dim3((unsigned) ((n + 255) / 256)), dim3(256), 0, (cudaStream_t) stream, in, out, n);
+    check("bf16_to_f32");
+}
 
 void embed_rows(const uint8_t* table, const float* scale, int64_t n_rows, const int32_t* tokens, int rows, int width, float eps,
                 float* out, void* stream, bool norm) {

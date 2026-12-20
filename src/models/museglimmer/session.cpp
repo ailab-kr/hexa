@@ -16,7 +16,7 @@ namespace {
 // Shared::init allocates and what attach_bytes counts. `blog`: the batch windows' logits; `head`: the head's rows (a split's
 // later card runs no head).
 template <class A>
-void lay_shared(Shared& s, const Geometry& g, int64_t R, bool blog, A&& a, bool head = true) {
+void lay_shared(Shared& s, const Geometry& g, int64_t R, bool blog, A&& a, bool head = true, bool hybrid = false) {
     const int64_t E = g.n_embd, qd = (int64_t) g.n_head * g.hd, QG = 2 * qd + 2 * (int64_t) g.n_kv * g.hd;
     auto f = [&](int64_t n) { return (float*) a((size_t) n * 4); };
     s.x = f(R * E), s.tmp = f(R * E), s.mlp = f(R * E), s.xn = f(R * E);
@@ -28,6 +28,12 @@ void lay_shared(Shared& s, const Geometry& g, int64_t R, bool blog, A&& a, bool 
     s.blog = blog ? f(R * g.n_vocab) : nullptr;
     s.io = (int32_t*) a(2 * R * 4);
     s.tree = (int32_t*) a((size_t) kRows * (kTreeSlots + 1) * 4);
+    if (hybrid) {
+        namespace mmq = basalt::prefill::mmq;
+        s.hx = f(R * E), s.hg = f(R * g.n_ff), s.hu = f(R * g.n_ff);
+        s.xq_e = a(mmq::q8_bytes(R, E)), s.xq_h = a(mmq::q8_bytes(R, g.n_ff));
+        s.h_ids = (int32_t*) a((size_t) R * 4), s.h_bounds = (int32_t*) a((size_t) (R + 1) * 8);
+    }
     if (head && g.draft.layers > 0) lay_draft(s.draft, g, R, a);   // (the drafter runs on the main card)
     window_workspace(g, s.ws.partial_floats, s.ws.tickets_n);
     const int64_t groups = (R + wg::kRows - 1) / wg::kRows;   // a call's groups each take their own part
@@ -67,8 +73,8 @@ uint64_t attach_bytes(const Pack& pack, int64_t, KvType, int sessions) {
     };
     {
         Shared s;
-        lay_shared(s, g, window_rows(sessions), sessions > 1, count);
-        if (sessions > 1) lay_shared(s, g, kRows, false, count);   // the side scratch
+        lay_shared(s, g, window_rows(sessions), sessions > 1, count, true, g.hybrid);
+        if (sessions > 1) lay_shared(s, g, kRows, false, count, true, g.hybrid);   // the side scratch
     }
     sum += core::cuda_malloc_bytes(PromptPath::bytes(g));
     int32_t* pick = nullptr;
@@ -102,7 +108,16 @@ bool Shared::init(const MuseGlimmerModel& m, int rows, bool main, std::string& e
         bufs.push_back(p);
         return p;
     };
-    lay_shared(*this, m.geo(), R, main && m.sessions() > 1, a, head);
+    lay_shared(*this, m.geo(), R, main && m.sessions() > 1, a, head, m.hybrid());
+    if (ok && m.hybrid()) {
+        std::vector<int32_t> t((size_t) R + (size_t) (R + 1) * 2);
+        for (int i = 0; i < R; ++i) t[(size_t) i] = i;
+        for (int r = 0; r <= R; ++r) t[(size_t) R + 2 * (size_t) r] = 0, t[(size_t) R + 2 * (size_t) r + 1] = r;
+        if (cudaMemcpy(h_ids, t.data(), (size_t) R * 4, cudaMemcpyHostToDevice) != cudaSuccess ||
+            cudaMemcpy(h_bounds, t.data() + R, (size_t) (R + 1) * 8, cudaMemcpyHostToDevice) != cudaSuccess)
+            ok = false;
+        mmq = std::make_unique<basalt::prefill::mmq::Context>();
+    }
     if (ok && ws.tickets_n && cudaMemset(ws.tickets, 0, ws.tickets_n * 4) != cudaSuccess) ok = false;
     if (ok && m.has_drafter() && cudaEventCreateWithFlags(&draft_done, cudaEventDisableTiming) != cudaSuccess) ok = false;
     if (!ok) {

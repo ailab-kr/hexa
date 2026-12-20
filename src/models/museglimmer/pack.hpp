@@ -42,6 +42,7 @@ struct Geometry {
         return s;
     }
     /// The vocabulary's rows as the NVFP4 embedding and head hold them (whole 128-row tiles).
+    bool hybrid = false;   ///< the MLP's matrices are an overlay GGUF's: prompts run as windows, the prompt path keeps no buffers
     int64_t vocab_rows() const { return ((int64_t) n_vocab + 127) / 128 * 128; }
 };
 
@@ -51,12 +52,14 @@ struct TensorRef {
     std::vector<uint64_t> shape;     ///< GGUF order, innermost first
     uint64_t offset = 0;             ///< absolute file offset
     uint64_t bytes = 0;
+    int file = 0;                    ///< 1: the overlay GGUF (Pack::overlay)
 };
 
 struct Pack {
     core::ModelFile file;
     Geometry geo;
     std::map<std::string, TensorRef> tensors;
+    std::string overlay;             ///< BASALT_GLIMMER_FFN_GGUF: the GGUF whose MLP matrices stand in for the pack's
 
     const TensorRef* find(const std::string& n) const {
         auto it = tensors.find(n);
