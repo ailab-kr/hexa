@@ -1,6 +1,7 @@
 // src/models/museglimmer/session.cpp - a Muse Glimmer session's setup: the forward scratch its sessions share, the session's
 // own buffers, and make_session.
 #include "models/museglimmer/session_internal.hpp"
+#include "basalt/kernels/native_mmvq.hpp"
 #include "basalt/core/alloc_granule.hpp"
 
 namespace basalt::models::museglimmer {
@@ -32,6 +33,7 @@ void lay_shared(Shared& s, const Geometry& g, int64_t R, bool blog, A&& a, bool 
         namespace mmq = basalt::prefill::mmq;
         s.hx = f(R * E), s.hg = f(R * g.n_ff), s.hu = f(R * g.n_ff);
         s.xq_e = a(mmq::q8_bytes(R, E)), s.xq_h = a(mmq::q8_bytes(R, g.n_ff));
+        s.nq_e = a(bk::native_q8_1_bytes((int) E, (int) R)), s.nq_h = a(bk::native_q8_1_bytes((int) g.n_ff, (int) R));
         s.h_ids = (int32_t*) a((size_t) R * 4), s.h_bounds = (int32_t*) a((size_t) (R + 1) * 8);
     }
     if (head && g.draft.layers > 0) lay_draft(s.draft, g, R, a);   // (the drafter runs on the main card)
@@ -199,7 +201,9 @@ bool Session::init(std::string& err) {
         ok = false;
     if (ds_ && ok) {
         float sc[2 * kTreeNodes];
-        std::fill(sc, sc + 2 * kTreeNodes, 1.0f / kTreeTemp);
+        float tt = kTreeTemp;
+        if (const char* e = std::getenv("BASALT_GLIMMER_TREE_TEMP"); e && *e) tt = (float) std::atof(e);   // measurement
+        std::fill(sc, sc + 2 * kTreeNodes, 1.0f / tt);
         if (cudaMemcpy(ds_->tree_scale, sc, sizeof sc, cudaMemcpyHostToDevice) != cudaSuccess) ok = false;
     }
     if (ds_ && ok) {   // the rings in the fixed region (new pages come cleared); the drafts' and the commits' pinned staging

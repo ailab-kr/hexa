@@ -72,6 +72,7 @@ struct Shared {
     // the SwiGLU's out, an identity table and the bounds {0, r} of r rows at 2 r
     float *hx = nullptr, *hg = nullptr, *hu = nullptr;
     void *xq_e = nullptr, *xq_h = nullptr;
+    void *nq_e = nullptr, *nq_h = nullptr;   // the same rows as q8_1 columns (native_mmvq's and iq3_window's layout)
     int32_t *h_ids = nullptr, *h_bounds = nullptr;
     std::unique_ptr<basalt::prefill::mmq::Context> mmq;
     int32_t* tree = nullptr;                                             // a tree window's key tables [kRows][kTreeSlots], then its rows' depths [kRows]

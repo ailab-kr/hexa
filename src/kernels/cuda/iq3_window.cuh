@@ -19,7 +19,7 @@ template<int TY> struct W3Cfg {
     static constexpr int WBYTES = kW3Rows * SEG;
     static constexpr int SLOT = WBYTES + kW3Cols * kM3ColWords * 4;
     static constexpr int RING = kW3Stages * SLOT;
-    static constexpr int GRID = TY == 21 ? 512 * 2 : 256 * 4;      // IQ3_S: a grid entry's four values as nibbles (two blocks per SM)
+    static constexpr int GRID = TY == 21 ? 0 : 256 * 4;            // IQ3_S reads its grid from global memory: two blocks fit an SM
     static constexpr int SMEM = RING + GRID;
 };
 static_assert(W3Cfg<21>::SLOT % 16 == 0 && W3Cfg<18>::SLOT % 16 == 0 && W3Cfg<21>::WBYTES % 16 == 0 && W3Cfg<18>::WBYTES % 16 == 0,
@@ -36,12 +36,11 @@ template<int TY>
 __device__ __forceinline__ void w3_decode(const uint8_t* bp, int ib, int t, const void* grid, uint32_t& lo, uint32_t& hi, int& ls,
                                           float& dw) {
     if constexpr (TY == 21) {
-        const uint16_t* g16 = (const uint16_t*) grid;
         const uint32_t qh = bp[66 + ib];
         const uint16_t* s16 = (const uint16_t*) (bp + 74 + 4 * ib);
         const uint32_t sg = (uint32_t) s16[0] | ((uint32_t) s16[1] << 16);
-        lo = gm_signed(w3_nib(g16[bp[2 + 8 * ib + t] | (((qh >> t) & 1u) << 8)]), (sg >> (4 * t)) & 15u);
-        hi = gm_signed(w3_nib(g16[bp[6 + 8 * ib + t] | (((qh >> (4 + t)) & 1u) << 8)]), (sg >> (16 + 4 * t)) & 15u);
+        lo = gm_signed(iq3s_grid[bp[2 + 8 * ib + t] | (((qh >> t) & 1u) << 8)], (sg >> (4 * t)) & 15u);
+        hi = gm_signed(iq3s_grid[bp[6 + 8 * ib + t] | (((qh >> (4 + t)) & 1u) << 8)], (sg >> (16 + 4 * t)) & 15u);
         ls = 1 + 2 * ((bp[106 + ib / 2] >> (4 * (ib & 1))) & 0x0F);
         dw = __half2float(*(const __half*) bp);
     } else {
@@ -106,14 +105,7 @@ __global__ void __launch_bounds__(256, 2) iq3_window_kernel(const uint8_t* __res
     extern __shared__ __align__(16) uint8_t s_w3[];
     void* s_grid = s_w3 + C::RING;
     const int tid = threadIdx.x, w = tid >> 5, lane = tid & 31, g = lane >> 2, t = lane & 3;
-    if constexpr (TY == 21) {
-        for (int i = tid; i < 512; i += 256) {
-            const uint32_t v = iq3s_grid[i];
-            ((uint16_t*) s_grid)[i] = (uint16_t) ((v & 15u) | ((v >> 4) & 0xF0u) | ((v >> 8) & 0xF00u) | ((v >> 12) & 0xF000u));
-        }
-    } else {
-        ((uint32_t*) s_grid)[tid] = iq3xxs_grid[tid];
-    }
+    if constexpr (TY == 18) ((uint32_t*) s_grid)[tid] = iq3xxs_grid[tid];
     const int row0 = blockIdx.x * kW3Rows;
     const int nch = n_in / 512;
     const int last = n_out - 1;   // rows past n_out stage a valid row, never stored
@@ -215,6 +207,13 @@ __global__ void __launch_bounds__(256, 2) iq3_window_kernel(const uint8_t* __res
 
 bool iq3_window_supported(int ggml_type, int n_in) noexcept {
     return (ggml_type == 18 || ggml_type == 21) && n_in > 0 && n_in % 512 == 0 && mmvq_mma_sms() > 0;
+}
+
+int iq3_window_blocks_per_sm(int ggml_type) {
+    int n = 0;
+    if (ggml_type == 21) cudaOccupancyMaxActiveBlocksPerMultiprocessor(&n, iq3_window_kernel<21>, 256, W3Cfg<21>::SMEM);
+    else cudaOccupancyMaxActiveBlocksPerMultiprocessor(&n, iq3_window_kernel<18>, 256, W3Cfg<18>::SMEM);
+    return n;
 }
 
 void iq3_window(int ggml_type, const void* w, const void* x_q8_1, float* y, int n_in, int n_out, int ncols, void* stream) {

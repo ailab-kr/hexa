@@ -122,7 +122,7 @@ model::Result Session::draft_end(int32_t* ids, float* conf, int max_n, int& n, c
         // a likely path is worth), its nodes marked as a tree's by the chance 2: the window takes them all, and its verify
         // reports the kept path's length, as deep as the tree goes
         const bk::DraftTree& tr = *ds.tree_h;
-        n = std::min({tr.n_nodes, max_n + 1, ds.pending + 1}) - 1;
+        n = std::min(tr.n_nodes, max_n + 1) - 1;   // the tree's nodes: more than the block's path when the window is wider
         for (int i = 0; i < n; ++i) {
             ids[i] = tr.tokens[i + 1];
             conf[i] = 2.0f;
