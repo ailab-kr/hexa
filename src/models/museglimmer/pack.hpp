@@ -69,6 +69,7 @@ struct Pack {
 
 /// Opens the pack and fills `p`. False with `err` when it is not a Muse Glimmer pack, is malformed or has a layout this
 /// engine does not run.
-bool open_pack(const std::string& path, Pack& p, std::string& err);
+/// `ffn_gguf`: a GGUF of the same model whose MLP matrices replace the pack's (--ffn-gguf).
+bool open_pack(const std::string& path, Pack& p, std::string& err, const std::string& ffn_gguf = {});
 
 }  // namespace basalt::models::museglimmer

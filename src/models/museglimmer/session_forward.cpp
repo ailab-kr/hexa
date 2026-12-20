@@ -2,7 +2,6 @@
 // layers' body and the draw.
 #include "models/museglimmer/session_internal.hpp"
 
-#include <cstdlib>
 
 #include "basalt/core/device_take.hpp"
 #include "basalt/kernels/iq_kernels.hpp"
@@ -47,11 +46,6 @@ bool Session::forward(const int32_t* tokens, int rows, int64_t pos0, int head, s
         cudaMemcpyAsync(x_->tree, tree_h_, (size_t) kRows * (kTreeSlots + 1) * 4, cudaMemcpyHostToDevice, stream_);
     const uint64_t key = ((uint64_t) tree << 62) | ((uint64_t) keys << 16) | ((uint64_t) head << 8) | (uint64_t) rows;
     if (m_.cut().split()) return split_window(rows, head, keys, logits_, key, err) && check(err);
-    static const bool hybrid_graphs = std::getenv("BASALT_GLIMMER_GRAPH") != nullptr;   // measurement: capture MMQ's launches too
-    if (m_.hybrid() && !hybrid_graphs) {   // MMQ's launches are not captured
-        body(rows, head, keys, logits_, tree);
-        return check(err);
-    }
     auto it = graphs_.find(key);
     if (it != graphs_.end()) return it->second.launch(stream_, err) && check(err);
     if (direct_.insert(key).second) {   // a shape's first window runs direct
@@ -191,9 +185,7 @@ void Session::layers(Shared& x, int l0, int l1, int rows, int64_t full_keys, cud
             };
             // each matrix on its fastest kernel: 0 MMVQ (a few rows, the matrix at memory speed), 1 iq3_window (IQ3_XXS, up to
             // 16 rows), 2 MMQ
-            static const int force = std::getenv("BASALT_GLIMMER_FFN_KIND") ? std::atoi(std::getenv("BASALT_GLIMMER_FFN_KIND")) : -1;
             auto kind = [&](const Mat& m) {
-                if (force >= 0 && (force != 1 || ((m.type == 18 || m.type == 21) && rows <= 16))) return force;
                 if (rows <= 3) return 0;
                 if ((m.type == 18 || m.type == 21) && rows <= 16 && bk::iq3_window_supported(m.type, (int) m.K)) return 1;
                 return 2;

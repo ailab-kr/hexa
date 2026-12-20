@@ -1,7 +1,5 @@
 // src/models/museglimmer/session.cpp - a Muse Glimmer session's setup: the forward scratch its sessions share, the session's
 // own buffers, and make_session.
-#include <cstdlib>
-
 #include "models/museglimmer/session_internal.hpp"
 #include "basalt/kernels/native_mmvq.hpp"
 #include "basalt/core/alloc_granule.hpp"
@@ -204,9 +202,7 @@ bool Session::init(std::string& err) {
         ok = false;
     if (ds_ && ok) {
         float sc[2 * kTreeNodes];
-        float tt = kTreeTemp;
-        if (const char* e = std::getenv("BASALT_GLIMMER_TREE_TEMP"); e && *e) tt = (float) std::atof(e);   // measurement
-        std::fill(sc, sc + 2 * kTreeNodes, 1.0f / tt);
+        std::fill(sc, sc + 2 * kTreeNodes, 1.0f / kTreeTemp);
         if (cudaMemcpy(ds_->tree_scale, sc, sizeof sc, cudaMemcpyHostToDevice) != cudaSuccess) ok = false;
     }
     if (ds_ && ok) {   // the rings in the fixed region (new pages come cleared); the drafts' and the commits' pinned staging

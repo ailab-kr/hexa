@@ -209,13 +209,6 @@ bool iq3_window_supported(int ggml_type, int n_in) noexcept {
     return (ggml_type == 18 || ggml_type == 21) && n_in > 0 && n_in % 512 == 0 && mmvq_mma_sms() > 0;
 }
 
-int iq3_window_blocks_per_sm(int ggml_type) {
-    int n = 0;
-    if (ggml_type == 21) cudaOccupancyMaxActiveBlocksPerMultiprocessor(&n, iq3_window_kernel<21>, 256, W3Cfg<21>::SMEM);
-    else cudaOccupancyMaxActiveBlocksPerMultiprocessor(&n, iq3_window_kernel<18>, 256, W3Cfg<18>::SMEM);
-    return n;
-}
-
 void iq3_window(int ggml_type, const void* w, const void* x_q8_1, float* y, int n_in, int n_out, int ncols, void* stream) {
     if (!iq3_window_supported(ggml_type, n_in) || ncols < 1 || ncols > kW3Cols)
         throw std::invalid_argument("iq3_window: IQ3_S or IQ3_XXS, n_in a multiple of 512, 1..16 columns");
