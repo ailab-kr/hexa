@@ -351,7 +351,7 @@ int bench_report(const Options& o, const std::vector<std::string>& args, std::ma
         j.key("power_limit"); j.str(power);
         j.key("repetitions"); j.integer(o.reps);
         // Preserve all seed bits even in readers that parse JSON numbers as doubles.
-        if (o.token_ids && o.seed) { j.key("seed"); j.str(std::to_string(o.seed)); }
+        if (do_perf && o.seed) { j.key("seed"); j.str(std::to_string(o.seed)); }
         j.key("driver"); j.str(nvml.driver());
         j.key("cuda_driver"); j.str(nvml.cuda_driver());
         j.key("gpus");

@@ -148,12 +148,13 @@ class BenchFlags(unittest.TestCase):
         self.assertIn("--token-ids requires -o json", result.stderr)
 
     def test_seed_is_the_benchs_and_is_not_passed_to_the_engine(self):
-        cmd = self.command("--seed", "7")
-        self.assertNotIn("--seed", cmd)
-        self.command("--seed", str(2**64 - 1))
-        for bad in ("0", "-3", "x", "1x", str(2**64)):
-            r = subprocess.run([str(BENCH), "--model", "m.basalt", "--seed", bad], capture_output=True, text=True)
+        for seed in ("1", str(2**64 - 1)):
+            self.assertNotIn("--seed", self.command("--seed", seed))
+        for bad in ("0", "-3", "x", "7x", str(2**64)):
+            r = subprocess.run([str(BENCH), "--engine", str(ENGINE), "--model", "m.basalt", "--fixtures", str(self.fixtures),
+                                "--print-command", "--seed", bad], capture_output=True, text=True)
             self.assertEqual(r.returncode, 2)
+            self.assertIn("--seed", r.stderr)
 
     @unittest.skipUnless(os.name == "posix", "uses a script as the benchmark engine")
     def test_token_report_keeps_the_explicit_seed_exactly(self):
@@ -180,11 +181,12 @@ for line in sys.stdin:
                 r = subprocess.run(args + extra, capture_output=True, text=True, timeout=20)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 report = json.loads(r.stdout)
-                if "--token-ids" in extra and "--seed" in extra:
+                if "--seed" in extra:   # a decode run reports its explicit seed, with or without token IDs
                     self.assertEqual(report["seed"], seed)
-                    self.assertEqual(report["results"][0]["token_ids"], [7])
                 else:
                     self.assertNotIn("seed", report)
+                if "--token-ids" in extra:
+                    self.assertEqual(report["results"][0]["token_ids"], [7])
 
     def test_built_ins_are_minimal(self):
         cmd = self.command()
@@ -192,6 +194,15 @@ for line in sys.stdin:
         self.assertNotIn("--kv", cmd)
         self.assertNotIn("--resident-experts", cmd)
         self.assertNotIn("--grammar", cmd)
+
+    def test_empty_workload_selectors_are_rejected(self):
+        for flag, valid in (("-p", "16k"), ("-t", "prose")):
+            for args in ((flag, ","), (flag, valid, flag, "")):
+                with self.subTest(args=args):
+                    r = subprocess.run([str(BENCH), "--engine", str(ENGINE), "--fixtures", str(self.fixtures),
+                                        "--print-command", *args, "--", "test"], capture_output=True, text=True)
+                    self.assertEqual(r.returncode, 2)
+                    self.assertIn(f"{flag} needs at least one", r.stderr)
 
     def test_grammar_fixture_enables_grammar_and_stays_opt_in(self):
         self.assertNotIn("--grammar", self.command("-t", "conv,struct,prose"))
@@ -273,6 +284,18 @@ for line in sys.stdin:
         self.assertIn("--kld-base FILE", r.stdout)
         self.assertIn("--kld-t T", r.stdout)
         self.assertNotIn("--quality-t ", r.stdout)
+
+    def test_integer_options_reject_trailing_text_and_overflow(self):
+        self.command("-r", "2", "--quality", "ref.safetensors", "--quality-boot", "0")
+        for flag, value in (("-r", "2x"), ("-r", str(2**31)), ("--quality-top", "12x"),
+                            ("--quality-max-context", "16k"), ("--quality-boot", "abc"),
+                            ("--kld-t", "3x"), ("--kld", str(2**32 + 1))):
+            with self.subTest(flag=flag, value=value):
+                r = subprocess.run([str(BENCH), "--engine", str(ENGINE), "--fixtures", str(self.fixtures),
+                                    "--print-command", "--kld-base", "base.kld", flag, value, "--", "test"],
+                                   capture_output=True, text=True)
+                self.assertEqual(r.returncode, 2)
+                self.assertIn(f"{flag} needs an integer", r.stderr)
 
     def test_quality_and_kld_flag_validation(self):
         # --quality requires a reference file path and defaults --max-context to 5120
