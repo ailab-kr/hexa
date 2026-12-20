@@ -3,7 +3,11 @@
 
 #include "models/museglimmer/model.hpp"
 
+#include "basalt/artifact/gguf_reader.hpp"
 #include "basalt/model/pack_json.hpp"
+#include "basalt/prefill/moe_mmq.hpp"
+
+#include <cstdlib>
 
 namespace basalt::models::museglimmer {
 namespace {
@@ -117,6 +121,43 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
         }
         r.offset = sec->offset + t.get("offset")->u64();
         p.tensors.emplace(name, std::move(r));
+    }
+    // [hybrid] the MLP's matrices from a GGUF of the same model (K- or i-quants, read by MMQ); every other tensor the pack's
+    if (const char* ov = std::getenv("BASALT_GLIMMER_FFN_GGUF"); ov && *ov) {
+        try {
+            GgufFile gf(ov);
+            int n = 0;
+            for (int l = 0; l < g.n_layers; ++l)
+                for (const char* part : {"ffn_gate", "ffn_up", "ffn_down"}) {
+                    const std::string name = "blk." + std::to_string(l) + "." + part + ".weight";
+                    const TensorInfo* t = gf.find(name);
+                    auto it = p.tensors.find(name);
+                    if (!t || it == p.tensors.end() || it->second.shape.size() != 2 || t->shape.size() < 2 || t->shape[0] != it->second.shape[0] ||
+                        t->shape[1] != it->second.shape[1] || t->elements() != it->second.shape[0] * it->second.shape[1]) {
+                        err = std::string(ov) + ": no " + name + " of the pack's shape (gguf " +
+                              (t ? std::to_string(t->shape.size()) + " dims, first " + std::to_string(t->shape.empty() ? 0 : t->shape[0]) : std::string("missing")) +
+                              ", pack " + (it == p.tensors.end() ? std::string("missing") : std::to_string(it->second.shape.size()) + " dims, first " +
+                              std::to_string(it->second.shape.empty() ? 0 : it->second.shape[0])) + ", " + std::to_string(gf.tensors().size()) + " tensors)";
+                        return false;
+                    }
+                    const size_t nb = prefill::mmq::matrix_bytes((int) t->type, (int64_t) t->shape[1], (int64_t) t->shape[0]);
+                    if (!prefill::mmq::supported((int) t->type) || nb == 0) {
+                        err = std::string(ov) + ": " + name + " is " + t->type_name() + ", which the window products do not read";
+                        return false;
+                    }
+                    it->second.type = (int) t->type;
+                    it->second.bytes = nb;
+                    it->second.offset = gf.data_start() + t->offset;
+                    it->second.file = 1;
+                    p.tensors.erase("blk." + std::to_string(l) + "." + part + ".scale");
+                    ++n;
+                }
+            p.overlay = ov;
+            g.hybrid = true;
+        } catch (const std::exception& e) {
+            err = std::string(ov) + ": " + e.what();
+            return false;
+        }
     }
     return true;
 }
