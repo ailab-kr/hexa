@@ -33,7 +33,6 @@ void quantize_q8_1_rows_copy(const float* x, int64_t n_rows, int64_t n_cols, voi
 /// iq_mmvq for a decode window: an IQ3_S (21) or IQ3_XXS (18) matrix against up to 16 columns on the int8 tensor cores,
 /// the matrix read once (n_in a multiple of 512).
 bool iq3_window_supported(int ggml_type, int n_in) noexcept;
-int iq3_window_blocks_per_sm(int ggml_type);   // measurement
 void iq3_window(int ggml_type, const void* w, const void* x_q8_1, float* y, int n_in, int n_out, int ncols, void* stream);
 
 /// y[c][r] = W[r] . x[c] for `ncols` columns of q8_1 activations (x stride n_in/32 blocks per column).

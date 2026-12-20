@@ -439,6 +439,12 @@ add_executable(iq_multi_parity tests/kernels/iq_multi_parity.cpp)
 target_include_directories(iq_multi_parity PRIVATE ${_gpu_include_directories})
 target_link_libraries(iq_multi_parity PRIVATE kernels ${_gpu_runtime_target})
 basalt_gpu_test(NAME iq_multi_parity COMMAND iq_multi_parity)
+# iq3_window (IQ3_S / IQ3_XXS against a window's 16 columns on the int8 tensor cores), bitwise vs iq_mmvq and against a
+# double reference (GPU, synthetic, no model; --bench adds timings)
+add_executable(iq3_window_parity tests/kernels/iq3_window_parity.cpp)
+target_include_directories(iq3_window_parity PRIVATE ${_gpu_include_directories})
+target_link_libraries(iq3_window_parity PRIVATE kernels ${_gpu_runtime_target})
+basalt_gpu_test(NAME iq3_window_parity COMMAND iq3_window_parity)
 if(BASALT_MODEL_QWEN4EXP)
 # the prompt path's chunked DeltaNet recurrence against the token-serial kernel before it and a double-precision
 # CPU reference, output and state (GPU, synthetic, no model; --bench adds timings)

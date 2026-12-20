@@ -150,6 +150,26 @@ all slots together), tok/s of all of them; every slot's tokens are the ones it d
 The drafter pays most where its drafts are taken: structured output accepts nearly every draft, conversation about one in
 five, prose about one in eight. From 8 requests on the drafter adds little: the two stay within 8% of each other.
 
+## Hybrid with a GGUF's MLP (experimental)
+
+For a card the NVFP4 pack does not fit. With `--ffn-gguf FILE`, a GGUF of the same
+model, the MLP's matrices (`ffn_gate`, `ffn_up`, `ffn_down` of every layer) are read from that file as its K- or i-quant
+blocks and everything else (attention, head, embedding, norms, drafter) from the pack.
+
+- **Products:** a window's MLP runs on q8_1 activations: MMVQ for up to three rows, a 16-column int8 tensor core kernel for
+  IQ3_S and IQ3_XXS (its columns bitwise MMVQ's), llama.cpp's MMQ for the other types. A prompt chunk (512 rows) runs MMQ.
+- **Memory:** the embedding's planes stay in host memory and a call's rows are gathered to the card, and the prompt path's
+  buffers hold 512 rows. With an IQ3_S GGUF (12.5 GB file) the model, its drafter and `--max-context 16384` take about
+  14.5 GiB. On a 16 GB card that needs `--vram-reserve-mib 256` in place of the model's default 1024.
+- **Not with it:** more than one conversation, `--vision`, several cards. The pack's and the GGUF's matrices must have the
+  same shapes; nothing checks that they are the same model.
+- **Measured** (RTX 5070 Ti 16 GB, an IQ3_S GGUF, the bench fixtures, int8 KV): conv 129, struct 476, prose 91 tok/s with
+  the drafter (20% / 96% / 13% of the drafts kept), 53 tok/s without it; a 16,384-token prompt at 2,327 tok/s. llama.cpp
+  (build 13358) with the same GGUF and a DFlash 2 drafter GGUF on the same card: 93 / 407 / 77 tok/s at its best draft
+  length per fixture, the prompt at 2,068 tok/s.
+- **Quality:** not measured against the BF16 reference. On 105 synthetic tasks with computed answers it scored 103, the
+  same as llama.cpp with the GGUF.
+
 ## Not supported
 
 - `--gpu-mode peer`: a dense model has no experts to lend; it runs split.

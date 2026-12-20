@@ -317,17 +317,14 @@ uint64_t attach_bytes(const Pack& pack, int64_t context, KvType kv, int sessions
 uint64_t shared_bytes(const Geometry& g, int64_t context, KvType kv, int sessions) {
     Pack p;
     p.geo = g;
-    // [hybrid] the margin beside the scratch (CUDA's own allocations): BASALT_GLIMMER_SLACK_MIB overrides it for measurements
-    uint64_t slack = 256;
-    if (const char* e = std::getenv("BASALT_GLIMMER_SLACK_MIB"); e && *e) slack = (uint64_t) std::max(0, std::atoi(e));
-    return attach_bytes(p, context, kv, sessions) + slack * kMiB;
+    return attach_bytes(p, context, kv, sessions) + 256 * kMiB;
 }
 
 model::Result MuseGlimmerModel::plan(const model::LoadRequest& req, core::LoadPlan& reads, std::vector<std::unique_ptr<model::ModelSession>>&) {
     if (req.paths.empty()) return {model::Status::Error, "museglimmer: no model path"};
     std::string err;
     const std::string& path = req.paths.front();
-    if (!open_pack(path, pack_, err)) return {model::Status::Error, "museglimmer: " + err};
+    if (!open_pack(path, pack_, err, req.ffn_gguf)) return {model::Status::Error, "museglimmer: " + err};
     flags_ = req;
     cudaGetDevice(&device_);
     load_dev_ = device_;
@@ -354,6 +351,8 @@ model::Result MuseGlimmerModel::plan(const model::LoadRequest& req, core::LoadPl
     if (!pack_.overlay.empty()) {
         fd2_ = platform::open_fd_utf8(pack_.overlay);
         if (fd2_ < 0) return {model::Status::Error, "museglimmer: cannot open " + pack_.overlay};
+        if (req.sessions > 1 || req.vision || cut_.split())
+            return {model::Status::Error, "museglimmer: --ffn-gguf runs one conversation on one card, without --vision"};
         basalt::log::info("basalt museglimmer", "hybrid: the MLP's matrices from %s", pack_.overlay.c_str());
     }
     auto fail = [&](const std::string& e) { return model::Result{model::Status::Error, "museglimmer: " + e}; };
@@ -582,7 +581,7 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
         std::string err;
         bool ok = false;
     };
-    const Read& read = ask.reads->get<Read>([&](Read& r) { r.ok = open_pack(req.paths.front(), r.pack, r.err); });
+    const Read& read = ask.reads->get<Read>([&](Read& r) { r.ok = open_pack(req.paths.front(), r.pack, r.err, req.ffn_gguf); });
     if (!read.ok) {
         p.reason = "museglimmer: " + read.err;
         return;

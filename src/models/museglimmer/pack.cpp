@@ -7,7 +7,6 @@
 #include "basalt/model/pack_json.hpp"
 #include "basalt/prefill/moe_mmq.hpp"
 
-#include <cstdlib>
 
 namespace basalt::models::museglimmer {
 namespace {
@@ -17,7 +16,7 @@ using namespace basalt::model::pack_json;
 
 }  // namespace
 
-bool open_pack(const std::string& path, Pack& p, std::string& err) {
+bool open_pack(const std::string& path, Pack& p, std::string& err, const std::string& ffn_gguf) {
     if (!p.file.open(path, err) || !p.file.load_meta(err)) return false;
     const Json& meta = p.file.meta();
     const Json* arch = meta.get("arch");
@@ -123,7 +122,7 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
         p.tensors.emplace(name, std::move(r));
     }
     // [hybrid] the MLP's matrices from a GGUF of the same model (K- or i-quants, read by MMQ); every other tensor the pack's
-    if (const char* ov = std::getenv("BASALT_GLIMMER_FFN_GGUF"); ov && *ov) {
+    if (const char* ov = ffn_gguf.c_str(); *ov) {
         try {
             GgufFile gf(ov);
             int n = 0;
