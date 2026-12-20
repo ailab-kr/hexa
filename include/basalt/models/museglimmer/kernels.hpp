@@ -17,6 +17,15 @@
 namespace basalt::models::museglimmer {
 
 constexpr int kRows = 16;          ///< rows of a decode window (one conversation's or a batch's): the products' columns
+/// [hybrid] The embedding table in host memory: a call's rows gathered into a small table on the card (NVFP4 planes of
+/// `rows` rows, row i the call's token i), read by embed_rows with the identity tokens `iota`.
+struct EmbedStage {
+    uint8_t* dev = nullptr;
+    uint8_t* host = nullptr;   // pinned staging of the same bytes
+    int32_t* iota = nullptr;   // device [rows]
+    void* ev = nullptr;        // cudaEvent_t: the last staging's copy
+    int rows = 0;
+};
 constexpr int kBatchRows = 64;     ///< the widest batch window
 /// Rows of the batch windows of `sessions` sessions (model::batch_window_rows).
 constexpr int window_rows(int sessions) { return model::batch_window_rows(sessions, kRows, kBatchRows); }

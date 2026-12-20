@@ -13,6 +13,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <cublas_v2.h>
 
@@ -36,15 +37,21 @@ struct PromptPath::Carve {
 };
 
 void PromptPath::layout(Carve& c, const Geometry& g) {
-    const size_t C = g.hybrid ? 16 : kChunk, E = (size_t) g.n_embd, qd = (size_t) g.n_head * g.hd, kd = (size_t) g.n_kv * g.hd, F = (size_t) g.n_ff;
-    io_ = c.take<int32_t>(2 * C);
+    const size_t C = g.hybrid ? kHybridChunk : kChunk, E = (size_t) g.n_embd, qd = (size_t) g.n_head * g.hd, kd = (size_t) g.n_kv * g.hd, F = (size_t) g.n_ff;
+    io_ = c.take<int32_t>(2 * (size_t) kChunk);   // (positions at + kChunk)
     x_ = c.take<float>(C * E), tmp_ = c.take<float>(C * E), mlp_ = c.take<float>(C * E);
     qg_ = c.take<float>(C * (2 * qd + 2 * kd)), qp_ = c.take<float>(C * qd), att_ = c.take<float>(C * qd);
     a4_ = c.take<uint8_t>(fp4d::act_bytes((int64_t) C, (int64_t) std::max(E, qd))), a4d_ = c.take<uint8_t>(fp4d::act_bytes((int64_t) C, (int64_t) F));
     gs_ = c.take<float>(C), gsd_ = c.take<float>(C);
-    wb_ = c.take<uint16_t>(g.draft.layers > 0 && !g.hybrid ? E * E : 0);   // the drafter's matrices (its fc blocks [E][E] the largest)
+    wb_ = c.take<uint16_t>(g.draft.layers > 0 ? E * E : 0);   // the drafter's matrices (its fc blocks [E][E] the largest)
     blas_ws_ = c.take<uint8_t>(kBlasWorkspace);
     zero_ = c.take<float>(1);
+    if (g.hybrid) {
+        namespace mmq = basalt::prefill::mmq;
+        hg_ = c.take<float>(C * F), hu_ = c.take<float>(C * F);
+        xq_e_ = c.take<uint8_t>(mmq::q8_bytes((int64_t) C, (int64_t) E)), xq_h_ = c.take<uint8_t>(mmq::q8_bytes((int64_t) C, (int64_t) F));
+        ids_ = c.take<int32_t>(C), bounds_ = c.take<int32_t>(2);
+    }
     if (g.draft.layers > 0) dacc_ = c.take<float>(C * E), dact_ = c.take<uint16_t>(C * E), cpos_ = c.take<int32_t>(C * 3);
 }
 
@@ -110,6 +117,10 @@ bool PromptPath::init(const MuseGlimmerModel& m, std::string& err) {
     }
     cublasSetMathMode(h, CUBLAS_DEFAULT_MATH);
     cublasSetPointerMode(h, CUBLAS_POINTER_MODE_DEVICE);   // the matrices' tensor scales are on the device
+    if (m.host_embd() && !m.embed_stage_init(es_, kHybridChunk)) {
+        err = "out of memory for the prompt path's embedding rows";
+        return false;
+    }
     return unpark(err);
 }
 
@@ -133,6 +144,12 @@ bool PromptPath::unpark(std::string& err) {
     c = Carve{static_cast<uint8_t*>(base_)};
     layout(c, m_->geo());
     cudaMemset(zero_, 0, sizeof(float));
+    if (m_->geo().hybrid) {
+        std::vector<int32_t> t((size_t) kHybridChunk);
+        for (int i = 0; i < kHybridChunk; ++i) t[(size_t) i] = i;
+        cudaMemcpy(ids_, t.data(), t.size() * 4, cudaMemcpyHostToDevice);
+        if (!mmq_) mmq_ = std::make_unique<basalt::prefill::mmq::Context>();
+    }
     return true;
 }
 
@@ -165,7 +182,12 @@ void PromptPath::chunk(const int32_t* tokens, int rows, int64_t pos0, const std:
     cudaMemcpyAsync(io_ + kChunk, io_h_ + kChunk, (size_t) rows * 4, cudaMemcpyHostToDevice, st);
     cudaEventRecord(staged_, st);
     const Mat& em = m.embedding();
-    embed_rows(em.w, em.scale, em.rows, io_, rows, g.n_embd, g.rms_eps, x_, st);
+    if (m.host_embd()) {
+        m.embed_stage(es_, tokens, rows, st);
+        embed_rows(es_.dev, em.scale, es_.rows, es_.iota, rows, g.n_embd, g.rms_eps, x_, st);
+    } else {
+        embed_rows(em.w, em.scale, em.rows, io_, rows, g.n_embd, g.rms_eps, x_, st);
+    }
     const int32_t* pos = io_ + kChunk;
     forward(0, l1 < 0 ? g.n_layers : l1, rows, pos0, pos, caches, st, paced);
 }
@@ -198,6 +220,10 @@ void PromptPath::forward(int l0, int l1, int rows, int64_t pos0, const int32_t* 
     // a layer's attention input, its norm on the card of the layer before (model.cpp): the next layer's at a layer's end
     const auto attn_input = [&](int l) { fp4d::rms_norm_quantize(x_, m.layer(l).attn_norm, g.rms_eps, rows, E, a4_, gs_, nullptr, st); };
     if (l0 == 0) attn_input(0);
+    if (g.hybrid) {
+        hb_[0] = 0, hb_[1] = rows;
+        cudaMemcpyAsync(bounds_, hb_, 8, cudaMemcpyHostToDevice, st);
+    }
     constexpr int kSlice = 4;
     for (int l = l0; l < l1; ++l) {
         if (paced && l % kSlice == 0) {
@@ -225,9 +251,29 @@ void PromptPath::forward(int l0, int l1, int rows, int64_t pos0, const int32_t* 
         add_norm(x_, tmp_, w.post_attn, g.post_eps, rows, E, st);
         // the MLP W4A4 as the release's recipe runs it: its input and the SwiGLU rounded to NVFP4 with the release's
         // static activation scales, gate and up in one product, their SwiGLU in fp32 rounded once
-        fp4d::rms_norm_quantize_static(x_, w.ffn_norm, g.rms_eps, rows, E, w.in_gate_up, a4_, gs_, st);
-        fp4d::swiglu_quantize_static(w.gate.w, w.up.w, w.gate.scale, w.up.scale, F, E, a4_, gs_, rows, w.in_down, a4d_, gsd_, st);
-        fp4d::product(w.down.w, w.down.scale, E, F, a4d_, gsd_, rows, mlp_, E, false, st);
+        if (g.hybrid) {   // GGUF blocks through MMQ: the normed input as fp32 rows in tmp_ (its bf16 rows, unused, in att_)
+            namespace mmq = basalt::prefill::mmq;
+            bk::wgemm::norm_pack(x_, w.ffn_norm, g.rms_eps, E, rows, att_, tmp_, st);
+            auto run = [&](const Mat& mt, const void* xq, float* y) {
+                mmq::Product p;
+                p.w = mt.w, p.type = mt.type, p.w_rows = mt.rows, p.w_cols = mt.K;
+                p.expert_bytes = mmq::matrix_bytes(mt.type, mt.rows, mt.K), p.n = 1;
+                p.xq = xq, p.bounds = bounds_, p.ids = ids_;
+                p.total_rows = rows, p.max_rows = rows, p.opt_rows = rows;
+                p.dst = y, p.ld_dst = mt.rows;
+                mmq_->run(p, st);
+            };
+            mmq::quantize(tmp_, nullptr, xq_e_, w.gate.type, E, E, rows, st);
+            run(w.gate, xq_e_, hg_);
+            if (w.up.type != w.gate.type) mmq::quantize(tmp_, nullptr, xq_e_, w.up.type, E, E, rows, st);
+            run(w.up, xq_e_, hu_);
+            mmq::swiglu_clamped_quantize(hg_, hu_, xq_h_, w.down.type, rows, F, 0.f, st, nullptr, true);
+            run(w.down, xq_h_, mlp_);
+        } else {
+            fp4d::rms_norm_quantize_static(x_, w.ffn_norm, g.rms_eps, rows, E, w.in_gate_up, a4_, gs_, st);
+            fp4d::swiglu_quantize_static(w.gate.w, w.up.w, w.gate.scale, w.up.scale, F, E, a4_, gs_, rows, w.in_down, a4d_, gsd_, st);
+            fp4d::product(w.down.w, w.down.scale, E, F, a4d_, gsd_, rows, mlp_, E, false, st);
+        }
         FfnEnd fe;
         fe.x = x_, fe.mlp = mlp_, fe.n_post = w.post_ffw, fe.eps_post = g.post_eps, fe.eps = g.rms_eps;
         ffn_end(fe, rows, E, st);

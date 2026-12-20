@@ -34,6 +34,7 @@ int64_t Session::stage(const int32_t* tokens, int rows, int64_t pos0, const int3
         last = std::max<int64_t>(last, io[R + i]);
     }
     cudaMemcpyAsync(x_->io, io, (size_t) 2 * R * 4, cudaMemcpyHostToDevice, stream_);
+    if (m_.host_embd()) m_.embed_stage(x_->es, tokens, rows, stream_);
     cudaEventRecord(stage_ev_[slot], stream_);
     staged_h_ = io;
     return full_keys_of(last);
@@ -130,7 +131,8 @@ void Session::body(int rows, int head, int64_t full_keys, float* logits, bool tr
     const int32_t* tok = x.io;
     bk::PdlScope pdl(true, true);
     const Mat& em = m_.embedding();
-    embed_rows(em.w, em.scale, em.rows, tok, rows, E, g_.rms_eps, x.x, stream_);
+    if (m_.host_embd()) embed_rows(x.es.dev, em.scale, x.es.rows, x.es.iota, rows, E, g_.rms_eps, x.x, stream_);
+    else embed_rows(em.w, em.scale, em.rows, tok, rows, E, g_.rms_eps, x.x, stream_);
     wg::norm_pack(x.x, m_.layer(0).attn_norm, g_.rms_eps, E, rows, x.act, nullptr, stream_);
     layers(x, 0, g_.n_layers, rows, full_keys, stream_, tree);
     if (head <= 0) return;
