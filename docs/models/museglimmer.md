@@ -175,13 +175,16 @@ blocks and everything else (attention, head, embedding, norms, drafter) from the
 
 - **Products:** a window's MLP runs on q8_1 activations: MMVQ for up to three rows, a 16-column int8 tensor core kernel for
   IQ3_S and IQ3_XXS (its columns bitwise MMVQ's), llama.cpp's MMQ for the other types. A prompt chunk (512 rows) runs MMQ.
+- **Window width:** a window of up to 8 rows costs about an eighth less than one of 16 (27 ms against 31), so the draft
+  tree's later nodes are left out when their chances add up to less than a quarter of the first ones'. The output is the
+  same; only which drafts are verified changes.
 - **Memory:** the embedding's planes stay in host memory and a call's rows are gathered to the card, and the prompt path's
   buffers hold 512 rows. With an IQ3_S GGUF (12.5 GB file) the model, its drafter and `--max-context 16384` take about
   14.5 GiB. On a 16 GB card that needs `--vram-reserve-mib 256` in place of the model's default 1024.
 - **Not with it:** more than one conversation, `--vision`, several cards. The pack's and the GGUF's matrices must have the
   same shapes; nothing checks that they are the same model.
-- **Measured** (RTX 5070 Ti 16 GB, an IQ3_S GGUF, the bench fixtures, int8 KV): conv 129, struct 476, prose 91 tok/s with
-  the drafter (20% / 96% / 13% of the drafts kept), 53 tok/s without it; a 16,384-token prompt at 2,327 tok/s. llama.cpp
+- **Measured** (RTX 5070 Ti 16 GB, an IQ3_S GGUF, the bench fixtures, int8 KV): conv 136, struct 474, prose 96 tok/s with
+  the drafter (129 / 476 / 91 with every window 16 rows), 53 tok/s without it; a 16,384-token prompt at 2,327 tok/s. llama.cpp
   (build 13358) with the same GGUF and a DFlash 2 drafter GGUF on the same card: 93 / 407 / 77 tok/s at its best draft
   length per fixture, the prompt at 2,068 tok/s.
 - **Quality:** not measured against the BF16 reference. On 105 synthetic tasks with computed answers it scored 103, the

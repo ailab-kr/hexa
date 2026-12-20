@@ -79,6 +79,12 @@ constexpr int kTreeNodes = 32;   ///< a draft tree's nodes at most (kernels::Dra
 /// is kept about a third of the time), so the softer scores spend the tree's nodes on alternatives near the root more and
 /// on long paths less, which keeps more tokens a window. Only which drafts are verified changes.
 constexpr float kTreeTemp = 1.0f / 0.6f;
+/// [hybrid] a solo window keeps to this many rows when the tree's nodes past them promise less than kNarrowCut of what
+/// the first ones do (draft_end), in the tree's own (softened) path chances: 8 rows cost a window 27 ms against 31 for 16
+/// (RTX 5070 Ti, IQ3_S), and 0.2 to 0.3 measured alike (conversation and prose about 5 % faster, a list of records 0.6 %
+/// slower), 0.1 and 0.4 worse.
+constexpr int kNarrowRows = 8;
+constexpr float kNarrowCut = 0.25f;
 
 struct DraftState {
     std::vector<uint16_t*> dk, dv;   ///< [layer] fp16 [cells][n_kv][hd], position p in cell p % cells

@@ -4,7 +4,7 @@
 // model; the shapes are a 6656-wide model's MLP (19968 x 6656 and 6656 x 19968) and partial row blocks.
 //
 //     build/iq3_window_parity            the checks (a ctest; needs the GPU)
-//     build/iq3_window_parity --bench    the checks, then timings of both kernels at 16 columns
+//     build/iq3_window_parity --bench    the checks, then timings of both kernels at 16 columns and of iq3_window at fewer
 #include "basalt/kernels/f16_bits.hpp"
 #include "basalt/kernels/iq_kernels.hpp"
 
@@ -167,6 +167,8 @@ void bench(int t, int n_in, int n_out, cudaStream_t s, std::mt19937& rng) {
     const double gb = (double) c.w_bytes / 1e9;
     std::printf("%-8s %5d x %5d  16 columns: iq_mmvq %.1f us (%.0f GB/s of the matrix), iq3_window %.1f us (%.0f GB/s)\n", name_of(t),
                 n_out, n_in, a, 2 * gb / (a * 1e-6), b, gb / (b * 1e-6));
+    for (int nc : {1, 2, 4, 8, 9, 12})
+        std::printf("    %2d columns: iq3_window %.1f us\n", nc, time([&] { k::iq3_window(t, c.dw, c.dxq, c.dy, n_in, n_out, nc, s); }));
     release(c);
 }
 
