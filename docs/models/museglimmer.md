@@ -188,7 +188,9 @@ blocks and everything else (attention, head, embedding, norms, drafter) from the
   (build 13358) with the same GGUF and a DFlash 2 drafter GGUF on the same card: 93 / 407 / 77 tok/s at its best draft
   length per fixture, the prompt at 2,068 tok/s.
 - **Quality:** not measured against the BF16 reference. On 105 synthetic tasks with computed answers it scored 103, the
-  same as llama.cpp with the GGUF.
+  same as llama.cpp with the GGUF. Long prompts hold: with 31,293 and with 58,729 tokens of synthetic records ahead of
+  the question (`--max-context 65536`), 22 of 22 answers were right at each length (12 lookups of one record between 3%
+  and 97% of the way in, 4 sums over five scattered records, 6 calculations that do not use the records).
 
 ## Not supported
 
