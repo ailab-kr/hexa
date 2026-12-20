@@ -5,6 +5,8 @@
 #include <cstdlib>
 
 #include "basalt/core/device_take.hpp"
+#include "basalt/kernels/iq_kernels.hpp"
+#include "basalt/kernels/native_mmvq.hpp"
 #include "basalt/kernels/elementwise.hpp"
 
 namespace basalt::models::museglimmer {
@@ -185,12 +187,29 @@ void Session::layers(Shared& x, int l0, int l1, int rows, int64_t full_keys, cud
                 p.dst = y, p.ld_dst = m.rows;
                 x.mmq->run(p, st);
             };
-            mmq::quantize(x.hx, nullptr, x.xq_e, w.gate.type, E, E, rows, st);
-            run(w.gate, x.xq_e, x.hg);
-            if (w.up.type != w.gate.type) mmq::quantize(x.hx, nullptr, x.xq_e, w.up.type, E, E, rows, st);
-            run(w.up, x.xq_e, x.hu);
-            mmq::swiglu_clamped_quantize(x.hg, x.hu, x.xq_h, w.down.type, rows, g_.n_ff, 0.f, st, nullptr, true);
-            run(w.down, x.xq_h, x.mlp);
+            // each matrix on its fastest kernel: 0 MMVQ (a few rows, the matrix at memory speed), 1 iq3_window (IQ3_XXS, up to
+            // 16 rows), 2 MMQ
+            static const int force = std::getenv("BASALT_GLIMMER_FFN_KIND") ? std::atoi(std::getenv("BASALT_GLIMMER_FFN_KIND")) : -1;
+            auto kind = [&](const Mat& m) {
+                if (force >= 0 && (force != 1 || ((m.type == 18 || m.type == 21) && rows <= 16))) return force;
+                if (rows <= 3) return 0;
+                if ((m.type == 18 || m.type == 21) && rows <= 16 && bk::iq3_window_supported(m.type, (int) m.K)) return 1;
+                return 2;
+            };
+            auto prod = [&](const Mat& m, int k, const void* nq, const void* mq, float* y) {
+                if (k == 0) bk::native_mmvq(m.type, m.w, nq, y, (int) m.K, (int) m.rows, rows, st);
+                else if (k == 1) bk::iq3_window(m.type, m.w, nq, y, (int) m.K, (int) m.rows, rows, st);
+                else run(m, mq, y);
+            };
+            const int kg = kind(w.gate), ku = kind(w.up), kd = kind(w.down);
+            if (kg != 2 || ku != 2) bk::native_quantize_q8_1(x.hx, x.nq_e, E, rows, st);
+            if (kg == 2) mmq::quantize(x.hx, nullptr, x.xq_e, w.gate.type, E, E, rows, st);
+            prod(w.gate, kg, x.nq_e, x.xq_e, x.hg);
+            if (ku == 2 && (kg != 2 || w.up.type != w.gate.type)) mmq::quantize(x.hx, nullptr, x.xq_e, w.up.type, E, E, rows, st);
+            prod(w.up, ku, x.nq_e, x.xq_e, x.hu);
+            if (kd == 2) mmq::swiglu_clamped_quantize(x.hg, x.hu, x.xq_h, w.down.type, rows, g_.n_ff, 0.f, st, nullptr, true);
+            else bk::native_swiglu_quantize_q8_1(x.hg, x.hu, x.nq_h, g_.n_ff, rows, st);
+            prod(w.down, kd, x.nq_h, x.xq_h, x.mlp);
         } else {
             wg::Call c;
             c.fmt = wg::Format::Nvfp4;
