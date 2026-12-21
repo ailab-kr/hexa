@@ -101,6 +101,23 @@ five layers that read the target's hidden rows at layers 1, 13, 25, 37 and 49 an
 pass. `--spec 16` is the default with such a pack (`--spec 0` decodes plainly); a window checks the drafts against the target,
 so greedy output is the target's token for token.
 
+### Reading draft acceptance
+
+For a single conversation, use `--draft-log FILE` and read the first three fields after each `W` as
+window width, accepted draft count and suffix flag. The width includes the anchor. To isolate the
+drafter, keep windows with width greater than one and suffix flag zero. On that same set of windows:
+
+- **Token acceptance** divides the total accepted count by the sum of widths minus one per window.
+- **Prefix acceptance at length k** counts windows with at least k accepted drafts and divides by the
+  number of windows. For a tree, any verified path counts. This does not measure the top-ranked
+  candidate in isolation.
+
+A narrower window can raise token acceptance while reducing the number of tokens committed per pass.
+For throughput, include every decode window, including plain and suffix windows. Compare committed
+tokens per pass and time per pass with the same prompts, output limits and sampling settings. Check
+the returned text and stop reasons separately. When comparing languages, hold the requested answer
+language fixed while varying the prompt language, then reverse the control.
+
 ## Images and video
 
 `--vision dynamic` (the only mode) reads pictures and video with the release's vision tower (a 50-layer ViT: its attention and
