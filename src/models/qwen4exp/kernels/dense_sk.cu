@@ -60,7 +60,9 @@ __global__ void __launch_bounds__(kRowsPerCta * 32) dense_sk_kernel(const uint8_
     constexpr int K = C::K, NB = C::NB, NBL = C::NBL;
     __shared__ __align__(16) int8_t codes[T][K];
     __shared__ float dsc[T][NB];
-    __shared__ float part[kRowsPerCta][T][C::kSums];
+    // Lane t finishes column t by reading the same slot in each column.
+    // Offset successive columns by an odd number of banks for that read.
+    __shared__ float part[kRowsPerCta][T][T == 1 ? C::kSums : C::kSums + 1];
     const int tid = threadIdx.x, warp = tid >> 5, lane = tid & 31;
     // blockIdx.y: the window's tile of T columns (a column's dots and sums are its own: its bits do not depend on the tile)
     x += (size_t) blockIdx.y * T * NB * kQ81B;

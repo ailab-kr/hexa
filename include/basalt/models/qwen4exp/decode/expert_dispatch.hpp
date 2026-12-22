@@ -122,6 +122,7 @@ struct ExpertDispatch {
     /// Decayed routing counts per (layer, expert) during decode (sized by the caller; empty = off), which the driver
     /// uses to swap the most-routed missing experts into the VRAM tier between rounds.
     std::vector<float> usage;
+    float usage_weight = 1.0f;   ///< routing count per row for this window
     int64_t multi_misses = 0;      ///< CPU jobs in verify windows (a full MAXT job starts another for the same expert)
     int64_t multi_blob_bytes = 0;  ///< logical expert bytes, counted once per CPU job, independent of cache reuse
     int64_t multi_entries = 0;     ///< routed (token, expert) entries the CPU served in verify windows
