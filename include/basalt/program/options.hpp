@@ -143,6 +143,9 @@ struct CommonOptions {
     /// rounds' arms, the adaptive tier's steps, the prompt split's cut, the link speed the expert split plans with) use
     /// fixed costs, so greedy requests replayed one at a time repeat their text and expert placement.  For benchmarks.
     bool reproducible = false;
+    /// --no-warm-start: READY comes before the prompt path's and the image encoder's warm passes, which the first long
+    /// prompt and the first picture then make themselves (a server's model swap with a request waiting).
+    bool no_warm_start = false;
     std::string spec_oracle;
     int draft_experts = model::flag_default::draft_experts;   ///< --draft-experts N: the drafter's routed experts each stage keeps (0: all)
     int drafter_device = model::flag_default::diag_drafter_gpu;   ///< --diag-drafter-gpu N: the CUDA device it runs on (-1: the main card)
