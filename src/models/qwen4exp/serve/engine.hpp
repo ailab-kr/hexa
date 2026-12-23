@@ -754,7 +754,9 @@ private:
     bool stage_regions(size_t k, int b, std::vector<basalt::core::DeviceRegion>& out, std::string& e);
     bool cards_idle(const char* what, std::string& e);
     void reset_draft_context();
-    bool zero_slot(int b, std::string& e);
+    bool privatize_slot(int b, int64_t pos, std::string& e, bool trim_tail = false);
+    bool drop_shared_slot(int b, std::string& e);
+    bool zero_slot(int b, std::string& e, int64_t keep_cells = -1);
     basalt::model::Result slot_kv_back(int b, int64_t positions);
     void slot_kv_trim(int b, int64_t positions);
     bool trims_due() const;
