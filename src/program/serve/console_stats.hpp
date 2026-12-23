@@ -3,9 +3,10 @@
 // expert map's sample.  Counted on the host from figures the windows already have; written at most twice a second
 // while windows run, and when a request ends.
 //
-//   XSLOT <slot> <windows> <tokens> <hits> <lookups> <offloaded> <files> <accepted>/<offered>,...
+//   XSLOT <slot> <windows> <tokens> <hits> <lookups> <offloaded> <files> <accepted>/<offered>,... <peer>
 //       the counts of the engine run of a request in that slot (the current one, or the last), from its start; the
-//       last field has one entry per draft position (1, 2, ...) up to the last one offered, or "-" before any draft
+//       accepted field has one entry per draft position (1, 2, ...) up to the last one offered, or "-" before any
+//       draft; `peer` is the part of `offloaded` that a second card held
 //   XMAP <kind> <total> <homes> <routed>,...
 //       the map's 576 cells (fewer for fewer pairs; core/expert_map.hpp): kind "experts": each cell a slice of the
 //       `total` (layer, expert) pairs, `homes` one digit per cell (core::ExpertHome, the slowest tier serving over a
@@ -13,7 +14,8 @@
 //       cell a slice of the `total` bytes of the layers' weights, its home where most of them live, `routed` all 0
 //
 // The expert counts are those of DONE: `lookups` the main card or the CPU served, `hits` the main card's share of
-// them, `offloaded` what a bus copy or another card served, `files` the lookups read from the pack file.  A window
+// them, `offloaded` what a bus copy or another card served (`peer` the second card's share of it, the rest crossed a
+// bus), `files` the lookups read from the pack file.  A window
 // several slots share (a batch round) counts its lookups for each of them.
 #pragma once
 
@@ -73,14 +75,15 @@ public:
     /// It ended: the lookups since lookups_begin go to every slot that had a window in it.
     void lookups_end(const LookupCounts& c) {
         const LookupCounts d{c.hits - look0_.hits, c.lookups - look0_.lookups, c.offloaded - look0_.offloaded,
-                             c.files - look0_.files, c.cpu_jobs - look0_.cpu_jobs, c.cpu_entries - look0_.cpu_entries,
-                             c.cpu_blob_bytes - look0_.cpu_blob_bytes};
+                             c.files - look0_.files, c.peer - look0_.peer, c.cpu_jobs - look0_.cpu_jobs,
+                             c.cpu_entries - look0_.cpu_entries, c.cpu_blob_bytes - look0_.cpu_blob_bytes};
         for (const int b : round_) {
             LookupCounts& l = at(b).look;
             l.hits += d.hits;
             l.lookups += d.lookups;
             l.offloaded += d.offloaded;
             l.files += d.files;
+            l.peer += d.peer;
             l.cpu_jobs += d.cpu_jobs;
             l.cpu_entries += d.cpu_entries;
             l.cpu_blob_bytes += d.cpu_blob_bytes;
@@ -113,7 +116,7 @@ public:
         if (t.positions == 0) s += "-";
         for (int j = 0; j < t.positions; ++j)
             s += (j ? "," : "") + std::to_string(t.accepted[j]) + "/" + std::to_string(t.offered[j]);
-        return s + "\n";
+        return s + " " + std::to_string(t.look.peer) + "\n";
     }
     const SlotTally* slot(int b) const { return b >= 0 && (size_t) b < tally_.size() ? &tally_[(size_t) b] : nullptr; }
 
