@@ -143,6 +143,7 @@ class ProcessEngine(EngineControl, EngineSlots, EngineBatch, EngineSolo):
     """The resident engine process. Per-request sampling goes as `k=v` keys between max_new and the ids;
     an absent or zero temperature is greedy and not forwarded."""
     silence_s = ENGINE_SILENCE_S         # kept across restart()
+    hurry = False                        # the router's: a request waits for the next start
     slot_drafts = {}                     # batch slot -> (accepted, offered, time) of its last BDONE, counts None when absent
     batch = 0                            # --batch: the engine's batch slots (0: one request at a time)
     ran_slots = 0                        # the requests it ran at once at its last READY; kept across restart()
@@ -396,7 +397,8 @@ class ProcessEngine(EngineControl, EngineSlots, EngineBatch, EngineSolo):
         sink = None if log else ProcessEngine.stderr_sink
         stamped = log and self.log
         try:
-            proc = lifeline.popen([engine_bin, "--serve", *args], cwd=cwd, stdin=subprocess.PIPE,
+            hurry = ["--no-warm-start"] if self.hurry and "--no-warm-start" not in args else []
+            proc = lifeline.popen([engine_bin, "--serve", *args, *hurry], cwd=cwd, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE if sink or stamped else self.log,
                                   text=True, encoding="utf-8", errors="replace", bufsize=1, env=env)
             with self.slot_cv:

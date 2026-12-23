@@ -865,6 +865,7 @@ class Router(RouterStatus):
             replica.load_kind, replica.loading = "wake" if replica in parked else "weights", True
             if hasattr(replica.engine, "load_status"):
                 replica.engine.load_status = {}
+                replica.engine.hurry = waiting > 0       # a client waits for this load: start without the warm passes
         loaded = []
         try:
             old = ", ".join(v.model for v in victims)

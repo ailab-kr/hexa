@@ -230,13 +230,16 @@ int vision(Context& context) {
             basalt::log::error("basalt generate", "the image encoder warm-up: %s", verr.empty() ? "out of device memory" : verr.c_str());
             return 1;
         }
-        const basalt::vision::Image gray{2048, 2048, std::vector<uint8_t>((size_t) 2048 * 2048 * 3, 128)};
-        const basalt::vision::Geometry geo = vision_geometry();
-        const basalt::vision::Size sz = basalt::vision::fit_size(gray.w, gray.h, geo);
-        std::vector<float> planar, patches, out;
-        basalt::vision::normalize_planar(basalt::vision::to_canvas(gray, sz), planar);
-        basalt::vision::patchify(planar, sz, geo, patches);
-        const bool warm = vis_enc.encode(patches, sz, out);
+        bool warm = true;
+        if (!o.no_warm_start) {
+            const basalt::vision::Image gray{2048, 2048, std::vector<uint8_t>((size_t) 2048 * 2048 * 3, 128)};
+            const basalt::vision::Geometry geo = vision_geometry();
+            const basalt::vision::Size sz = basalt::vision::fit_size(gray.w, gray.h, geo);
+            std::vector<float> planar, patches, out;
+            basalt::vision::normalize_planar(basalt::vision::to_canvas(gray, sz), planar);
+            basalt::vision::patchify(planar, sz, geo, patches);
+            warm = vis_enc.encode(patches, sz, out);
+        }
         vis_enc.detach();
         cudaFree(tmp);
         if (!warm) {

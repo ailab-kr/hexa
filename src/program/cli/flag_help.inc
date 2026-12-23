@@ -221,6 +221,8 @@
 "  --decode-timing      decode windows, host phases, adaptive swap bytes and the time to the\n"
 "                       first token by phase (serve path)\n"
 "  --draft-log FILE     one line per decode window for draft-policy study\n"
+"  --no-warm-start      --serve: report ready before the prompt path's and the image encoder's warm\n"
+"                       passes; the first long prompt and the first picture take that time instead\n"
 "  --reproducible       decisions use fixed costs instead of measured times, so greedy requests replayed\n"
 "                       one at a time repeat their text and expert placement (benchmarks)\n"
 "  --deterministic      --reproducible, --adapt-swaps 0, --diag-tier-frozen, --prefill-cpu-share 0 and\n"
