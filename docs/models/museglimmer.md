@@ -117,11 +117,17 @@ slots run, a slot's drafter reads its context from its first drafted round on.
 A pack converted with `--drafter` carries Meta's DFlash 2 drafter (`dflash.*`, 1.74 GiB):
 five layers that read the target's hidden rows at layers 1, 13, 25, 37 and 49 and draft a block of 16 tokens in one
 pass. `--spec 16` is the default with such a pack (`--spec 0` decodes plainly); a window checks the drafts against the target,
-so greedy output is the target's token for token. On one card with one slot and the NVFP4 pack, a greedy request at
+so greedy output is the target's token for token. On one card with one slot, a greedy request at
 `--spec 16` can check up to 32 rows of repeated text or up to 64 rows of a series in one pass. These copies stay
 within the KV pages a regular 16-row block would need. When a whole series window matches and the series fills
 another window, the engine skips the intervening DFlash pass. The target checks every proposal. Sampling and
-grammars keep the regular window.
+grammars keep the regular window. With a GGUF's MLP the window stays at 16 rows.
+
+With an STQ pack (and with a GGUF's MLP) a window of up to 8 rows costs about an eighth less than one of 16, so the draft
+tree's later nodes are left out when their chances add up to less than a quarter of the first ones'. The output is the
+same; only which drafts are verified changes. RTX 5070 Ti 16 GB (300 W), `Muse-Glimmer-1.5-30B-STQ-3.00bpw-Attn3.50.basalt`,
+`--kv int8 --seed 1`, the bench fixtures: conv 176, struct 857 and prose 132 tok/s, against 179 / 614 / 127 with every
+window 16 rows and no wider lookup.
 
 ### Reading draft acceptance
 

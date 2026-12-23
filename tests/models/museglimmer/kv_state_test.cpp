@@ -5,6 +5,8 @@
 // still decode. Needs a Muse Glimmer pack (argument or BASALT_MUSEGLIMMER_PACK) and a GPU; exits 77 without either; the
 // drafter's checks need a pack that carries it. The cases follow PierpaoloPernici's community port (its kv_state_test).
 #include "models/museglimmer/adapter.hpp"
+#include "models/museglimmer/drafter.hpp"
+#include "models/museglimmer/model.hpp"
 
 #include "basalt/core/checkpoint_transfer.hpp"
 #include "basalt/core/conversation_cache.hpp"
@@ -75,12 +77,19 @@ int32_t token_at(int64_t i) { return 1000 + (int32_t) ((i * 7919) % 100000); }
 void run(const std::string& pack, const char* kv, bool drafter) {
     const std::unique_ptr<model::ModelAdapter> a = models::museglimmer::make_adapter();
     constexpr int kContext = 8192, kPrompt = 6600;   // past a window layer's ring of 4128 cells: the prompt wraps it
+    bool is_stq = false;
+    {
+        models::museglimmer::Pack pk;
+        std::string perr;
+        if (models::museglimmer::open_pack(pack, pk, perr)) is_stq = pk.has_stq;
+    }
     model::LoadRequest req;
     req.paths = {pack};
     req.max_context = kContext;
     req.sessions = 1;
     req.kv = kv;
     req.draft = drafter;
+    req.vram_reserve_mib = 256, req.vram_reserve_given = true;   // (a 3.00 bpw STQ pack and its drafter on a 16 GB card)
     req.spec = drafter ? 16 : 0;
     model::Started started;
     need(a->start(req, started), "start");
@@ -103,7 +112,8 @@ void run(const std::string& pack, const char* kv, bool drafter) {
     if (drafter) {
         need(s.draft_begin(lead.back(), at, 15), "draft_begin");
         need(s.draft_end(ids, conf, 15, nd, {}), "draft_end");
-        check(nd == 15, "the drafter offers 15 drafts past the ring wrap" + at_kv);
+        check(nd == 15 || (is_stq && nd == models::museglimmer::kNarrowRows - 1),   // (draft_end's narrow window)
+              "the drafter offers its window's drafts past the ring wrap" + at_kv);
     }
     const std::vector<uint8_t> state = save(s, at);
     check(state.size() == s.running_bytes(), "the saved state of the wrapped rings is running_bytes() long" + at_kv);
