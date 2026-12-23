@@ -568,7 +568,7 @@ int max_strip_rows_for(size_t free_bytes, int K, int n_mat, int cap_rows) {
 int strip_rows_for(int rows, int fit, int K, int M, int n_mat) {
     if (fit < kMxBR) return 0;
     // in steps of the products' K loop (about 1.7 us on an RTX 5070 Ti): a strip's launches, and a MiB of codes written to
-    // the card's memory and read back. Times moved by under 3% with half or five times either.
+    // the card's memory and read back. Prompt times moved by at most 7% without the spill term or with five times the launches.
     constexpr float kLaunch = 6.0f, kSpill = 1.4f, kKeptMib = 24.0f;
     const int sm = current_device_sm_count(), tiles = rows / kMxBR, per = n_mat * ((M + kMxBT - 1) / kMxBT);
     const auto waves = [&](int t) { return (t * per + sm - 1) / sm; };
