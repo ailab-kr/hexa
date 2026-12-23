@@ -7,6 +7,7 @@
 // BASALT_MUSEGLIMMER_PACK) and a GPU; exits 77 without either. The oracle follows PierpaoloPernici's community port (its
 // reference's first draft after this anchor).
 #include "models/museglimmer/adapter.hpp"
+#include "models/museglimmer/drafter.hpp"
 #include "models/museglimmer/pack.hpp"
 
 #include "basalt/program/options.hpp"
@@ -112,7 +113,8 @@ int main(int argc, char** argv) {
     req.sessions = 2;
     req.draft = true;
     req.spec = 16;
-    if (!is_stq) check_lookup(*a, req);
+    req.vram_reserve_mib = 256, req.vram_reserve_given = true;   // (a 3.00 bpw STQ pack and its drafter on a 16 GB card)
+    check_lookup(*a, req);
     model::Started started;
     need(a->start(req, started), "start");
     check(started.sessions.size() == 2, "two sessions start");
@@ -166,10 +168,10 @@ int main(int argc, char** argv) {
         need(ss[0]->draft_begin(next[0], 5, 15), "draft_begin");
         need(ss[0]->draft_end(tids[k], tconf[k], 15, tn[k], {}), "draft_end");
     }
-    bool marked = tn[0] == 15;
+    bool marked = tn[0] == 15 || (is_stq && tn[0] == models::museglimmer::kNarrowRows - 1);   // (draft_end's narrow window)
     for (int i = 0; i < tn[0]; ++i) marked = marked && tconf[0][i] == 2.0f;
     std::printf("  tree: %d nodes after the root, first %d\n", tn[0], tids[0][0]);
-    check(marked, "a lone block offers 15 tree nodes, each marked by the chance 2");
+    check(marked, "a lone block offers its window's tree nodes, each marked by the chance 2");
     check(tn[0] > 0 && tids[0][0] == (is_stq ? ids[0][0] : want_ids[0]), "the tree's first node is the path's first draft");
     check(tn[1] == tn[0] && std::memcmp(tids[0], tids[1], sizeof tids[0]) == 0, "the same anchor drafts the same tree bit for bit");
     std::printf("%s\n", g_failures ? "FAILED" : "all ok");

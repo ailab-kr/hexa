@@ -129,8 +129,8 @@ model::Result Session::draft_end(int32_t* ids, float* conf, int max_n, int& n, c
         // reports the kept path's length, as deep as the tree goes
         const bk::DraftTree& tr = *ds.tree_h;
         n = std::min({tr.n_nodes, max_n + 1, ds.pending + 1}) - 1;
-        if (m_.hybrid() && n >= kNarrowRows) {
-            // [hybrid] a window of up to kNarrowRows rows costs about an eighth less (iq3_window's second block of
+        if ((m_.hybrid() || m_.pack().has_stq) && n >= kNarrowRows) {
+            // [hybrid, STQ] a window of up to kNarrowRows rows costs about an eighth less (the products' second group of
             // columns, the rows' share of the rest): the tree's later nodes stay out when their paths' chances add up to
             // too little. Only which drafts are verified changes.
             float p[kTreeNodes], head = 1.0f, tail = 0.0f;

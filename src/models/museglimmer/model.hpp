@@ -33,7 +33,7 @@ constexpr int kHybridChunk = 512;
 /// The neural block and the attention scratch keep their own widths. [hybrid] The MLP's GGUF kernels are sized for kRows.
 constexpr int kLookupRows = kBatchRows;
 inline int verify_rows(const Pack& pack, const model::LoadRequest& req, bool split) {
-    return req.sessions <= 1 && req.draft && req.spec == kRows && pack.geo.draft.block == kRows && !pack.has_stq && !pack.geo.hybrid && !split
+    return req.sessions <= 1 && req.draft && req.spec == kRows && pack.geo.draft.block == kRows && !pack.geo.hybrid && !split
                ? kLookupRows : kRows;
 }
 /// The layers whose residual outputs the DFlash 2 drafter reads (its target_layer_ids), tap j after layer kTapLayers[j].

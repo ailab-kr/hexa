@@ -6,6 +6,8 @@
 // alone (draft_begin) offers the solo window's tree: its nodes marked by the chance 2, the first the path's first draft.
 // Needs a Muse Glimmer pack with its drafter (argument or BASALT_MUSEGLIMMER_PACK) and a GPU; exits 77 without either.
 #include "models/museglimmer/adapter.hpp"
+#include "models/museglimmer/drafter.hpp"
+#include "models/museglimmer/model.hpp"
 
 #include "basalt/kernels/logprobs.hpp"
 #include "basalt/kernels/sampler.hpp"
@@ -58,11 +60,18 @@ int main(int argc, char** argv) {
             return 77;
         }
     }
+    bool is_stq = false;
+    {
+        models::museglimmer::Pack pk;
+        std::string perr;
+        if (models::museglimmer::open_pack(pack, pk, perr)) is_stq = pk.has_stq;
+    }
     model::LoadRequest req;
     req.paths = {pack};
     req.max_context = 1024;
     req.sessions = 2 * kSlots;
     req.draft = true;
+    req.vram_reserve_mib = 256, req.vram_reserve_given = true;   // (a 3.00 bpw STQ pack and its drafter on a 16 GB card)
     req.spec = 16;
     model::Started started;
     need(a->start(req, started), "start");
@@ -124,10 +133,10 @@ int main(int argc, char** argv) {
         int tn = 0;
         need(s[(size_t) i]->draft_begin(next[i], pos[i], kDrafts), "draft_begin");
         need(s[(size_t) i]->draft_end(tids, tconf, kDrafts, tn, {}), "draft_end");
-        bool marked = tn == kDrafts;
+        bool marked = tn == kDrafts || (is_stq && tn == models::museglimmer::kNarrowRows - 1);   // (draft_end's narrow window)
         for (int k = 0; k < tn; ++k) marked = marked && tconf[k] == 2.0f;
         check(marked && tids[0] == ids[i][0],
-              "slot " + std::to_string(i) + " alone offers a tree of " + std::to_string(kDrafts) + " marked nodes led by its path's first draft");
+              "slot " + std::to_string(i) + " alone offers a tree of its window's marked nodes led by its path's first draft");
     }
     // Fill all 64 rows, then vary the offsets and mix in a sampled request. Even with one greedy draw over
     // the whole head each slot must retain its own last row for a logprob query and a later redraw.
