@@ -131,6 +131,14 @@ class ConfigFile(unittest.TestCase):
         for flag in ("--adapt-swaps", "--peer-adapt-swaps", "--prefill-cpu-share"):
             self.assertEqual(words[words.index(flag) + 1], "0")
 
+    def test_vision_cache_budget(self):
+        self.assertEqual(parse([])[0].vision_cache_mib, 1024)
+        self.assertEqual(parse(["--vision-cache-mib", "0"])[0].vision_cache_mib, 0)
+        with self.assertRaises(SystemExit):
+            parse(["--vision-cache-mib", "-1"])
+        settings = {"models": [{"model": "m.basalt", "vision-cache-mib": 4096}]}
+        self.assertEqual(model_settings(build_parser(), ["--config", conf(settings)])[0][0].vision_cache_mib, 4096)
+
     def test_bench_takes_only_engine_settings_and_gpu_selection(self):
         path = conf({"server": {"port": 9000, "open": True},
                      "engine": {"gpu": [0, 1], "gpu-mode": "split", "gpu-share": [3, 1], "kv": "int8",
