@@ -18,6 +18,7 @@ from serve import ROOT
 from serve.api.documents import sources as document_sources
 from serve.engine.errors import (ClientGone, EngineDied, EngineError, EngineStarting, EngineStuck, GpuBusy, ModelBusy,
                                  ModelUnavailable, QueueFull, QueueTimeout, ServerPaused, ServerStarting)
+from serve.early_reply import finish_early_reply
 from serve.security import (frame_ancestors, host_allowed, host_names_for, key_matches, may_edit, origin_allowed, page_origin,
                             peer_of, remote_reason, url_host)
 from serve.live import AnswerNowRefused
@@ -361,15 +362,7 @@ def make_handler(target: Service | Router, surface=None, web_port=None, api_scri
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-            if os.name == "nt" and code >= 400 and self.command == "POST" and self.close_connection:
-                # Winsock can reset an early rejection if the body is still arriving.
-                # Send EOF first, then discard at most one buffer without parsing it.
-                try:
-                    self.connection.shutdown(socket.SHUT_WR)
-                    self.connection.settimeout(0.05)
-                    self.connection.recv(65536)
-                except OSError:
-                    pass
+            if code >= 400 and self.command == "POST" and self.close_connection: finish_early_reply(self.connection)
 
         def _died(self, e) -> str:
             """An engine error's message; the restart hint applies while the server runs."""
