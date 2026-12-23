@@ -5,6 +5,7 @@
 //     with fused output Hadamard-128 * svh epilogue reusing dead K-loop SMEM (zero extra global round-trip)
 //   - Fused FP32 RMS norm + gate/up input Hadamard-128 + MXFP8 quantization (zero [M][E] normed FP32 write/read)
 //   - SwiGLU + fused down input Hadamard-128 + MXFP8 quantization
+#include "stq_dense_internal.cuh"
 #include "stq_prompt_internal.cuh"
 
 #include "basalt/kernels/pdl.hpp"
@@ -560,9 +561,32 @@ int max_strip_rows_for(size_t free_bytes, int K, int n_mat, int cap_rows) {
     return std::min(cap_rows, aligned);
 }
 
+// The rows of the weight strips of a matrix of `rows` rows. A product's blocks (one a 128-row tile and 128 tokens) each
+// take an SM's shared memory, so a strip runs in whole waves of one block an SM and a strip of 2048 rows left most of the
+// card idle on a short prompt. The strip with the fewest waves wins, its launches and the codes past what the L2 keeps
+// counted against it. The strips' bounds do not enter a row's arithmetic.
+int strip_rows_for(int rows, int fit, int K, int M, int n_mat) {
+    if (fit < kMxBR) return 0;
+    // in steps of the products' K loop (about 1.7 us on an RTX 5070 Ti): a strip's launches, and a MiB of codes written to
+    // the card's memory and read back. Times moved by under 3% with half or five times either.
+    constexpr float kLaunch = 6.0f, kSpill = 1.4f, kKeptMib = 24.0f;
+    const int sm = current_device_sm_count(), tiles = rows / kMxBR, per = n_mat * ((M + kMxBT - 1) / kMxBT);
+    const auto waves = [&](int t) { return (t * per + sm - 1) / sm; };
+    int best = 1;
+    float least = 0.0f;
+    for (int t = 1; t <= std::min(tiles, fit / kMxBR); ++t) {
+        const int full = tiles / t, rest = tiles % t, strips = full + (rest > 0);
+        const float mib = (float) n_mat * t * kMxBR * (K + (K >> 5)) / 1048576.0f;
+        const float cost = (float) (full * waves(t) + waves(rest)) * (K / kMxBK) +
+                           strips * (kLaunch + kSpill * std::max(0.0f, mib - kKeptMib));
+        if (t == 1 || cost < least) best = t, least = cost;
+    }
+    return best * kMxBR;
+}
+
 void run_single_mxfp8_strips(const StqDenseMat& m, const uint8_t* a_codes, const uint8_t* a_scales,
                              uint8_t* w_pool, size_t w_pool_bytes, float* y, int64_t ld_y, int M, cudaStream_t st) {
-    const int strip_max = max_strip_rows_for(w_pool_bytes, (int) m.K, 1, StqPromptScratch::kStripRows);
+    const int strip_max = strip_rows_for((int) m.rows, max_strip_rows_for(w_pool_bytes, (int) m.K, 1, (int) m.rows), (int) m.K, M, 1);
     if (strip_max < 128) throw std::runtime_error("stq_prompt_mxfp8: weight strip pool too small");
     const int total = (int) m.rows;
     for (int r0 = 0; r0 < total; r0 += strip_max) {
@@ -590,7 +614,9 @@ void run_swiglu_mxfp8_impl(const StqDenseMat& gate, const StqDenseMat& up, const
         check_cuda_mx("stq_prompt_mxfp8_in_gu");
     }
     const int n_mat = (gate.rate_n == up.rate_n) ? 2 : 1;
-    const int strip_max = max_strip_rows_for(w_pool_bytes, K, n_mat, StqPromptScratch::kStripRows);
+    // (gate's and up's outputs share u_gu: [2][max_rows][kStripRows] floats)
+    const int out_rows = (int) std::min<int64_t>(gate.rows, (int64_t) sc.max_rows * StqPromptScratch::kStripRows / M / 128 * 128);
+    const int strip_max = strip_rows_for((int) gate.rows, max_strip_rows_for(w_pool_bytes, K, n_mat, out_rows), K, M, n_mat);
     if (strip_max < 128) throw std::runtime_error("stq_prompt_mxfp8: gate/up weight strip pool too small");
     const int F = (int) gate.rows;
     for (int f0 = 0; f0 < F; f0 += strip_max) {
