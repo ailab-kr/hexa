@@ -351,6 +351,14 @@ void test_empty_invoke_close() {
         CHECK(call_ok(g, ds.call_open + ds.fn_open + "compile" + ds.fn_mid + empty + "\n" +
                              ds.fn_open + "ping" + ds.fn_mid + empty + ds.call_close));   // two calls in one block
     }
+    // what a template writes after the last call ends the reply there; a form without it takes nothing after the call
+    ToolForm ended = ds;
+    ended.calls_end = "\n";
+    CHECK(g && !call_ok(g, call("compile", close) + "\n"));
+    set_tool_form(ended);
+    auto ge = Grammar::parse(tool_call_gbnf(tools, opt, err), err);
+    CHECK(ge && call_ok(ge, call("compile", close)) && call_ok(ge, call("compile", close) + "\n"));
+    CHECK(ge && !call_ok(ge, call("compile", close) + "\n\n"));
     // a form without fn_close_empty keeps its grammar: no extra newline before the close
     ToolForm plain = ds;
     plain.fn_close_empty.clear();

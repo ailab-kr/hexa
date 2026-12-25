@@ -302,6 +302,32 @@ void test_vocab_and_guard() {
           "extra_allowed allows system-turn script and Greek is excluded from default auto-ban");
 }
 
+void test_only_korean() {
+    ScriptVocab sv;
+    const std::vector<std::string> pieces = {"한국어", " word", "TV", "일상", "", "中", "<tool_call>", "か"};
+    sv.build(pieces, {}, 4);
+    ScriptGuard g;
+    const auto run = [&](std::vector<int64_t> user, std::vector<int32_t> picks) {   // the picks after redraws, a miss a window
+        g.begin(CommonOptions::ScriptFilter::only_ko, &sv, user.data(), user.size());
+        g.korean_turn(sv, user.data(), user.size(), true);
+        for (size_t at = 0; at < picks.size();) {
+            int a = (int) (picks.size() - at) - 1, emit = a;
+            check(g.check_window(&sv, picks.data() + at, 0, emit, a, 32, {}, {},
+                  [&](int, const std::vector<float>& bias, int32_t& token) {
+                      if (std::isinf(bias[1])) token = 3;
+                      return true;
+                  }), "scan");
+            g.settle_prose(sv, picks.data() + at, 0, emit);
+            at += (size_t) emit + 1;
+        }
+        return picks;
+    };
+    using V = std::vector<int32_t>;
+    check(run({0}, {1, 1, 4, 1, 5, 7, 0, 1, 1, 2}) == V{1, 1, 4, 3, 3, 3, 0, 3, 3, 3}, "every foreign pick after thinking, from the first, however often");
+    check(run({0}, {4, 0, 6, 1, 1}) == V{4, 0, 6, 1, 1}, "a call's own words stay");
+    check(run({0, 1}, {4, 0, 1, 1}) == V{4, 0, 1, 1}, "a turn with Latin words is answered freely");
+}
+
 void test_korean_prose() {
     using Filter = CommonOptions::ScriptFilter;
     Filter mode{};
@@ -309,6 +335,7 @@ void test_korean_prose() {
     check(parse_script_filter("auto-ko", mode, extra) && mode == Filter::auto_ko && !extra,
           "Korean prose is opt-in");
     check(!parse_script_filter("auto-ko+cjk", mode, extra), "invalid Korean mode suffix");
+    check(parse_script_filter("only-ko", mode, extra) && mode == Filter::only_ko && !extra, "Korean alone is a mode of its own");
     ScriptVocab sv;
     const std::vector<std::string> pieces = {"한국어", " word", "TV", "일상", "", "中", "é", "x", "<tool_call>", "`", "."};
     sv.build(pieces, {}, 4);
@@ -467,6 +494,7 @@ void test_ban_latin() {
 
 int main() {
     test_defaults();
+    test_only_korean();
     test_korean_prose();
     test_classify();
     test_byte_fallback();

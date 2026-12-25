@@ -121,6 +121,7 @@ struct LoadRequest {
     int draft_experts = 32;           ///< the drafter's routed experts each stage keeps (0: all)
     bool diag_tier_frozen = false;    ///< diagnostic: the VRAM tier keeps what it holds, no bus copy and no promotion
     std::string kv;                   ///< --kv: the KV storage as the model names it, checked by its flags (empty: default)
+    int loops = 0;                    ///< --loops: a looped model's runs of its middle layers a token (0: the model's own)
     std::string ffn_gguf;             ///< --ffn-gguf: a GGUF of the same model the MLP's matrices are read from (empty: the pack's)
     std::string ple_io = "direct";    ///< --ple-io: n-gram table read mode ("direct" or "ram")
     int64_t ple_row_cache = 1048576;  ///< --ple-row-cache: fetched n-gram rows (0: off)
@@ -650,6 +651,8 @@ struct TokenNames {
     std::string reply_role;
     /// The role word after `turn` that opens a system turn (empty: none known): leading system turns are one system prompt.
     std::string system_role;
+    /// The tokens of a note the template itself puts at a user turn's end (empty: none): no part of what the user wrote.
+    std::vector<std::string> turn_note;
 };
 
 class FlagArgs;

@@ -110,6 +110,7 @@ struct ScriptGuard {
     Prose prose = Prose::off;
     bool on = false;
     bool hard_ban = false;
+    bool strict = false;       ///< only-ko: a Korean turn's answer takes no other script and no Latin letter, whatever the model insists on
     bool latin_mode = false;   ///< ban-latin: Latin inside inline code and fences is allowed
     bool fence_open = false;
     bool inline_open = false;
@@ -120,7 +121,8 @@ struct ScriptGuard {
     void begin(CommonOptions::ScriptFilter mode, const ScriptVocab* sv, const int64_t* prompt, size_t n_prompt,
                uint16_t extra_allowed = 0);
 
-    void korean_turn(const ScriptVocab& sv, const int64_t* ids, size_t n);
+    /// `only`: only-ko's answer, which holds to Korean, in place of auto-ko's penalties.
+    void korean_turn(const ScriptVocab& sv, const int64_t* ids, size_t n, bool only = false);
 
     /// A new engine pass may start after the thinking closer or inside the answer.
     /// Rebuild only the prose state. Committed tokens cannot be redrawn.
@@ -136,26 +138,35 @@ struct ScriptGuard {
     /// `out[first .. last]`, the picks the window emits: a redrawn pick counts and a dropped one does not.
     void settle_prose(const ScriptVocab& sv, const int32_t* out, int first, int last) {
         if (!on || window_prose_ == Prose::off) return;
-        prose = window_prose_;
-        if (prose == Prose::hangul) banned_mask |= ScriptVocab::kLatinWord;
-        else banned_mask &= ~ScriptVocab::kLatinWord;
+        set_prose(window_prose_);
         for (int i = first; i <= last; ++i) observe_prose(sv, out[i], sv.token_bits(out[i]));
     }
 
 private:
     Prose window_prose_ = Prose::off;   // the prose state before the window check_window saw last
+    uint16_t soft_mask_ = 0;            // only-ko: what is discouraged outside the Korean answer
+
+    void set_prose(Prose p) {
+        prose = p;
+        if (strict) {
+            hard_ban = p == Prose::start || p == Prose::hangul;
+            banned_mask = hard_ban ? (uint16_t) ((kAllGuardedScripts & ~kScriptHangul) | ScriptVocab::kLatinChar) : soft_mask_;
+        } else if (p == Prose::hangul) {
+            banned_mask |= ScriptVocab::kLatinWord;
+        } else {
+            banned_mask &= (uint16_t) ~ScriptVocab::kLatinWord;
+        }
+    }
 
     void observe_prose(const ScriptVocab& sv, int32_t tok, uint16_t bits) {
         if (prose != Prose::off) {
             if (prose == Prose::thinking) {
-                if (tok == sv.think_close_) prose = Prose::start;
+                if (tok == sv.think_close_) set_prose(Prose::start);
             } else if ((bits & ScriptVocab::kMarkup) ||
-                       (prose == Prose::start && (bits & ScriptVocab::kLatinChar))) {
-                prose = Prose::off;
-                banned_mask &= ~ScriptVocab::kLatinWord;
+                       (!strict && prose == Prose::start && (bits & ScriptVocab::kLatinChar))) {
+                set_prose(Prose::off);
             } else if (prose == Prose::start && (bits & kScriptHangul)) {
-                prose = Prose::hangul;
-                banned_mask |= ScriptVocab::kLatinWord;
+                set_prose(Prose::hangul);
             }
         }
     }

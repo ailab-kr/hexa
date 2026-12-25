@@ -9,7 +9,7 @@
 //   \s+(?!\S)
 //   \s+
 // The contractions are optional (`contractions`), and the digits may go in groups of three from the run's end
-// (`right_digits`: \p{N}{1,3}(?=(?:\p{N}{3})*(?!\p{N}))). The letters' case classes are the Unicode categories; letters,
+// (`right_digits`: \p{N}{1,3}(?=(?:\p{N}{3})*(?!\p{N}))) or one a piece (`digits` 1: \p{N}). The letters' case classes are the Unicode categories; letters,
 // numbers, marks and whitespace come from the shared table.
 #pragma once
 
@@ -21,6 +21,7 @@ namespace basalt::program::tokenizer {
 struct CasedSplit {
     bool contractions = true;    ///< the (?i:'s|'t|'re|'ve|'m|'ll|'d)? suffix of the letter alternatives
     bool right_digits = false;   ///< digit runs in groups of three from their end
+    int digits = 3;              ///< digits a piece holds at most, from the run's start
 };
 
 /// The byte offsets where the pieces of `text` end.

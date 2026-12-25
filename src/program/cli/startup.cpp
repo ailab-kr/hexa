@@ -99,6 +99,7 @@ void pack_tokens(const model::ModelAdapter& adapter, CommonOptions& o) {
     if (!o.turn_token_given) o.turn_token = id_of(names.turn);
     if (!names.reply_role.empty()) o.reply_role_token = id_of(names.reply_role);
     if (!names.system_role.empty()) o.system_role_token = id_of(names.system_role);
+    for (const std::string& name : names.turn_note) o.turn_note_ids.push_back(id_of(name));
     if (!o.image_pad_given) o.image_pad_id = id_of(names.image_pad);
     if (!names.video_pad.empty()) o.video_pad_id = id_of(names.video_pad);
 }

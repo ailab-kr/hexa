@@ -946,7 +946,7 @@ class Startup(unittest.TestCase):
                     "off+kana", "auto-ko+kana", 1, []):
             with self.assertRaisesRegex(ValueError, "script_filter"):
                 checked_sampling({"script_filter": bad})
-        for mode in ("off", "auto", "auto-ko", "ban-cjk", "ban-latin", "auto+hangul", "auto+kana+cyrillic"):
+        for mode in ("off", "auto", "auto-ko", "only-ko", "ban-cjk", "ban-latin", "auto+hangul", "auto+kana+cyrillic"):
             checked_sampling({"script_filter": mode})
             self.assertIn(f"script_filter={mode}", ProcessEngine.sampling_keys({"script_filter": mode}))
         checked_sampling({"script_filter": None})

@@ -89,7 +89,7 @@ Flow Request::parse() {
             else if (key == "grammar") req_grammar_text = tok.substr(eq + 1);
             else if (key == "script_filter") {
                 if (!parse_script_filter(tok.substr(eq + 1), req_script_filter, requested_scripts)) {
-                    std::printf("ERR script_filter: expected off, auto-ko, auto[+script...], ban-cjk or ban-latin\n");
+                    std::printf("ERR script_filter: expected off, auto-ko, only-ko, auto[+script...], ban-cjk or ban-latin\n");
                     return Flow::next;
                 }
             }
@@ -271,14 +271,16 @@ Flow Request::parse() {
     } else if (!req_grammar_text.empty()) {
         basalt::log::warn("basalt grammar", "the request has a grammar but this engine runs with --grammar off; ignored");
     }
+    const bool only_ko = req_script_filter == CommonOptions::ScriptFilter::only_ko;
+    const bool korean = only_ko || req_script_filter == CommonOptions::ScriptFilter::auto_ko;
     // A continued answer is not part of the user turn or the prompt's allowed scripts.
-    const size_t prompt_end = req_script_filter == CommonOptions::ScriptFilter::auto_ko &&
+    const size_t prompt_end = korean &&
                               req_reply > 0 && (size_t) req_reply < ids.size() ? (size_t) req_reply : ids.size();
     size_t sg_start = prompt_end > 512 ? prompt_end - 512 : 0;
     uint16_t sys_scripts = requested_scripts;
     size_t content = prompt_end, end_turn = prompt_end;
     if ((req_script_filter == CommonOptions::ScriptFilter::auto_mode ||
-         req_script_filter == CommonOptions::ScriptFilter::auto_ko) && runtime_.o.turn_token >= 0) {
+         korean) && runtime_.o.turn_token >= 0) {
         for (size_t i = prompt_end; i-- > 0;) {
             if (ids[i] != runtime_.o.turn_token) continue;
             const int64_t next = (i + 1 < prompt_end) ? ids[i + 1] : -1;
@@ -304,8 +306,11 @@ Flow Request::parse() {
     }
     script_guard.begin(req_script_filter, runtime_.script_vocab.get(), ids.data() + sg_start, prompt_end - sg_start,
                        sys_scripts);
-    if (req_script_filter == CommonOptions::ScriptFilter::auto_ko && content < end_turn && runtime_.script_vocab) {
-        script_guard.korean_turn(*runtime_.script_vocab, ids.data() + content, end_turn - content);
+    if (korean && content < end_turn && runtime_.script_vocab) {
+        const std::vector<int64_t>& note = runtime_.o.turn_note_ids;
+        const auto from = ids.begin() + (std::ptrdiff_t) content, to = ids.begin() + (std::ptrdiff_t) end_turn;
+        const auto said = note.empty() ? to : std::find_end(from, to, note.begin(), note.end());
+        script_guard.korean_turn(*runtime_.script_vocab, ids.data() + content, (size_t) (said - from), only_ko);
         // Replay from the reply header: a template with thinking disabled closes the empty block inside the prompt.
         script_guard.resume_prose(*runtime_.script_vocab, ids.data() + end_turn, ids.size() - end_turn);
     }
