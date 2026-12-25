@@ -13,6 +13,7 @@ from serve.engine.mock import MockEngine
 from serve.frontend import EFFORT_TIERS, ChatTemplate, anthropic_to_messages, effort_kwargs, openai_to_messages
 from serve.handler import serve
 from serve.models.deepseek41 import DeepSeek41, DeepseekTemplate
+from serve.models.dory2 import Dory2
 from serve.models.ernie55 import Ernie55
 from serve.models.mistral5 import Mistral5
 from serve.models.gemma4 import Gemma4
@@ -133,7 +134,8 @@ def dialect_services(effort=None):
         ("hy4flash", Hy4Flash(), fixture("hy4_flash_chat_template.jinja")),
         ("inkling2", Inkling2(), fixture("inkling2_chat_template.jinja")),
         ("gemma4", Gemma4(), fixture("gemma4_chat_template.jinja")),
-        ("museglimmer", MuseGlimmer(), fixture("museglimmer_chat_template.jinja")))]
+        ("museglimmer", MuseGlimmer(), fixture("museglimmer_chat_template.jinja")),
+        ("dory2", Dory2(), fixture("dory2_chat_template.jinja")))]
 
 
 def concrete_dialects():
@@ -210,6 +212,13 @@ class EffortTiers(unittest.TestCase):
     def test_minimal_is_a_tier_only_where_the_template_has_the_level(self):
         for name, svc in dialect_services():
             self.assertEqual("minimal" in svc.supported_efforts(), svc.dialect.minimal_effort, name)
+
+    def test_dory2_has_a_short_thinking_beside_the_full_one(self):
+        svc = tier_service(Dory2(), fixture("dory2_chat_template.jinja"))
+        self.assertEqual(svc.supported_efforts(), ["high", "low", "none"])
+        self.assertIn("{reasoning effort: efficient}<|im_end|>", rendered(svc, "low"))
+        self.assertNotIn("efficient", rendered(svc, "high"))
+        self.assertTrue(rendered(svc, "none").endswith("<think></think>"))
 
     def test_gemma4_takes_no_levels_only_the_switch(self):
         svc = tier_service(Gemma4(), fixture("gemma4_chat_template.jinja"))

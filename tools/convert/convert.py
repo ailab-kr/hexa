@@ -104,6 +104,7 @@ From an ERNIE-5.5-Flash checkpoint (no --sections-from; tools/convert/checkpoint
                      norms / mHC / sinks / routers F32. Attach the bundled DSpark drafter (`model.mtp.*`) afterwards
                      with tools/convert/dspark_ernie55_attach.py --checkpoint DIR --into MODEL.basalt.
 
+From NVIDIA's Dory 2.0 releases: --checkpoint DIR (the NVFP4 one) and --gguf FILE (the BF16 GGUF); checkpoint_dory2.py
 From Meta's Muse Glimmer 1.5 NVFP4 release (no --sections-from; tools/convert/checkpoint_museglimmer.py)
   --checkpoint DIR   meta-models/Muse-Glimmer-1.5-30B-NVFP4: every NVFP4 matrix (projections, embedding, head) keeps its
                      codes and scales as NVFP4_PLANES, an attention layer's q, gate, k and v as one matrix; norms F32;
@@ -872,7 +873,7 @@ def main():
         ap.error("--dense-i8 goes with a qwen4 --checkpoint")
     if a.checkpoint:
         qwen4 = Path(a.checkpoint).is_dir() and checkpoint_model_type(Path(a.checkpoint)) in Q4.TEXT_TYPES
-        if a.gguf or a.mmproj or a.mtp_source or a.mtp_dense or a.draft_vocab or (a.dense_q8_0 and not qwen4) \
+        if (a.gguf and checkpoint_model_type(Path(a.checkpoint)) != "dory2") or a.mmproj or a.mtp_source or a.mtp_dense or a.draft_vocab or (a.dense_q8_0 and not qwen4) \
                 or a.stream_shards or a.dry_run:
             ap.error("--checkpoint without --sections-from takes only --out, --name, --drafter, --dflash2, --head, "
                      "--experts-mxfp8, --mlp-nvfp4, --workers and --force (a Qwen4 checkpoint also --dense-q8-0, "
@@ -895,6 +896,9 @@ def main():
             import checkpoint_gemma4 as G
             G.build(a, Job, fingerprint, die)
             return
+        if checkpoint_model_type(Path(a.checkpoint)) == "dory2":
+            import checkpoint_dory2 as D2
+            return D2.build(a, Job, fingerprint, die)
         if checkpoint_model_type(Path(a.checkpoint)) == "muse_glimmer":
             if a.head or a.dflash2:
                 ap.error("a Muse Glimmer --checkpoint takes only --out, --drafter, --vision-from, --name, --workers and --force")

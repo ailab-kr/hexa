@@ -397,6 +397,7 @@ std::string tool_call_gbnf(const std::string& tools_json, const ToolGrammarOptio
         }
         root = "(" + join(firsts, " | ") + ")" + (multi_msg ? " (" + join(laters, " | ") + ")*" : "");
     }
+    if (!form.calls_end.empty()) root = "(" + root + ") (" + literal(form.calls_end) + ")?";
     if (!opt.answer_schema.empty()) {
         c.set_excluded_string_tag("");   // answer JSON is not wrapped in a tool parameter closing tag
         JsonValue answer;

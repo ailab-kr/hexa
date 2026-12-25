@@ -240,6 +240,10 @@ bool parse_script_filter(std::string_view value, CommonOptions::ScriptFilter& mo
         mode = Filter::auto_ko;
         return true;
     }
+    if (value == "only-ko") {
+        mode = Filter::only_ko;
+        return true;
+    }
     if (value == "ban-latin") {
         mode = Filter::ban_latin;
         return true;
@@ -277,6 +281,7 @@ void ScriptGuard::begin(CommonOptions::ScriptFilter mode, const ScriptVocab* sv,
     prose = Prose::off;
     on = false;
     hard_ban = false;
+    strict = false;
     latin_mode = false;
     fence_open = false;
     inline_open = false;
@@ -307,11 +312,13 @@ void ScriptGuard::begin(CommonOptions::ScriptFilter mode, const ScriptVocab* sv,
     on = banned_mask != 0;
 }
 
-void ScriptGuard::korean_turn(const ScriptVocab& sv, const int64_t* ids, size_t n) {
+void ScriptGuard::korean_turn(const ScriptVocab& sv, const int64_t* ids, size_t n, bool only) {
     if (!on || hard_ban || sv.think_close_ < 0 || sv.prompt_scripts(ids, n) != kScriptHangul) return;
     for (size_t i = 0; i < n; ++i) {
         if ((uint64_t) ids[i] >= sv.size() || (sv.token_bits((int32_t) ids[i]) & ScriptVocab::kTags)) return;
     }
+    strict = only;
+    soft_mask_ = banned_mask;
     prose = Prose::thinking;
 }
 

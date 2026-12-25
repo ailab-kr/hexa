@@ -78,6 +78,7 @@ struct CommonOptions {
     /// or the --expert-profile-save file a start places from; empty means none.  A profile decides residency by routing
     /// frequency instead of by first use.
     std::string expert_profile;
+    int loops = model::flag_default::loops;   ///< --loops N: a looped model's runs of its middle layers a token
     std::string ffn_gguf;         ///< --ffn-gguf FILE: a GGUF the MLP's matrices are read from, for the model that takes it
     /// --vram-reserve-mib: the VRAM the main card leaves free, read once --vram-reserve-mib is given; unset, each model
     /// takes its own default (models/vram_reserve.hpp).
@@ -86,12 +87,13 @@ struct CommonOptions {
     /// --grammar on|off: a request's "grammar" key is enforced on the sampled tokens (the vocabulary is read from the
     /// pack at start).  Off: the key is ignored and the decode loop pays one pointer test per window.
     bool grammar = false;
-    /// --script-filter off|auto|auto-ko|ban-cjk|ban-latin: suppress cross-lingual script leakage (CJK, Hangul, Kana, Cyrillic, Thai,
+    /// --script-filter off|auto|auto-ko|only-ko|ban-cjk|ban-latin: suppress cross-lingual script leakage (CJK, Hangul, Kana, Cyrillic, Thai,
     /// Arabic) in replies without touching the hot path. off (default, exact): disabled; auto: -10.0 logit penalty on
-    /// scripts absent from the prompt with adaptive unlock. auto-ko adds a soft Latin word penalty in Korean prose.
+    /// scripts absent from the prompt with adaptive unlock. auto-ko adds a soft Latin word penalty in Korean prose;
+    /// only-ko keeps other scripts and Latin letters out of the answer to a Korean-only turn.
     /// ban-cjk applies a hard -inf ban to CJK/Hangul. ban-latin: -10.0 penalty on Latin letters when the last user
     /// turn has none, with Latin allowed inside inline code and fenced code.
-    enum class ScriptFilter : uint8_t { off = 0, auto_mode = 1, ban_cjk = 2, auto_ko = 3, ban_latin = 4 };
+    enum class ScriptFilter : uint8_t { off = 0, auto_mode = 1, ban_cjk = 2, auto_ko = 3, ban_latin = 4, only_ko = 5 };
     ScriptFilter script_filter = ScriptFilter::off;
     /// --more-samplers on|off: --serve takes a request's tfs, typ, top_a, xtc, dyna and sm keys.  Off (the default)
     /// a request that sets one of them to more than off is refused, naming the flag.
@@ -228,6 +230,8 @@ struct CommonOptions {
     /// The token of the role that opens the model's reply after turn_token (the template's TokenNames::reply_role; -1:
     /// none): a boundary that opens the reply is the new turn's header, never the chain's root.
     int64_t reply_role_token = -1;
+    /// The template's own note at a user turn's end (TokenNames::turn_note), left out where the user's words are read.
+    std::vector<int64_t> turn_note_ids;
     /// The token of the role that opens a system turn after turn_token (TokenNames::system_role; -1: none): the chain's
     /// root goes past a run of leading system turns, to the end of the last.
     int64_t system_role_token = -1;

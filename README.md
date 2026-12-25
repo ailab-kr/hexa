@@ -12,6 +12,8 @@ For Korean writing, [384K Prose](docs/qwen4-korean-prose.md) reduces stray Latin
 
 [Korean inference measurements on one RTX 5070 Ti](docs/qwen4-ko-evidence/README.md) · Across 44 short chats with a 384K context limit, the local QuantumAI backend generated 251.19 tokens/s and delivered 148.12 visible tokens/s. The study also covers a separate 8K llama.cpp comparison, CUDA experiments and draft selection failures, with per-request data.
 
+**Smaller cards** · [Dory 2.0 4B](docs/models/dory2.md) takes about 5 GiB with a 65,536-token context and handles tools, code and long documents. Its Korean writing is weak.
+
 For short Korean questions, 384K Prose [caps thinking at 96 tokens](docs/qwen4-short-ko.md), which delivered visible text sooner in QuantumAI at slightly lower engine generation. Other presets leave the cap off.
 
 **Project status · Early development.** Hexa is a fork of [Basalt](https://github.com/jesdga95/basalt), which builds on [Strata](https://github.com/Niko1221/Strata). The name comes from the hexagonal columns found in cooling basalt. The native executable is still called `basalt` and model files keep their `.basalt` extension. Build from this repository to get Hexa's changes.
