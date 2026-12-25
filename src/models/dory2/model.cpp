@@ -1,5 +1,6 @@
 // src/models/dory2/model.cpp - the Dory 2 pack (tools/convert/checkpoint_dory2.py writes it), its weights on the card and
 // what the sessions share.
+#include "models/dory2/drafter.hpp"
 #include "models/dory2/model.hpp"
 
 #include "basalt/core/device_copy.hpp"
@@ -16,7 +17,7 @@
 namespace basalt::models::dory2 {
 namespace {
 
-constexpr int kTypeF32 = 0, kTypeBf16 = 30, kTypeFp8 = 44, kTypeNvfp4Planes = 45;
+constexpr int kTypeF32 = 0, kTypeI32 = 26, kTypeBf16 = 30, kTypeFp8 = 44, kTypeNvfp4Planes = 45;
 constexpr uint64_t kMiB = 1ull << 20;
 constexpr uint64_t kGraphRoom = 256 * kMiB;   // the windows' graphs and the kernels' modules
 
@@ -26,6 +27,13 @@ std::string check_geometry(const Geometry& g) {
     if (g.n_in < 1 || g.n_loop < 1 || g.n_out < 1 || (int) g.pattern.size() != g.layers()) return "the layer blocks do not cover the layer pattern";
     if (g.pattern.find_first_not_of("M*-") != std::string::npos) return "an unknown layer kind in the pattern " + g.pattern;
     if (g.context_length < 1024) return "no context length";
+    return {};
+}
+
+std::string check_draft(const DraftGeometry& d) {
+    if (d.layers < 1 || d.layers > 16 || d.words < 1 || d.words > kVocab || !(d.eps > 0) || !(d.embd_scale > 0)) return "the drafter's settings are incomplete";
+    if (d.width != kDraftWidth || d.block != kBlock || d.window != kDraftWindow || d.head_dim != kDraftHead || d.rope_theta != 10000.0f)
+        return "a drafter of a shape this engine does not run";
     return {};
 }
 
@@ -56,9 +64,10 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
         err = path + ": " + err;
         return false;
     }
-    for (const auto& [name, t] : tj->members) {
+    const auto add = [&](const core::Json& tensors, const char* section) {
+      const core::ModelFile::Section* sec = p.file.find(section);
+      for (const auto& [name, t] : tensors.members) {
         const core::Json *type = t.get("type_id"), *off = t.get("offset"), *bytes = t.get("bytes"), *shape = t.get("shape");
-        const core::ModelFile::Section* sec = p.file.find("gguf");
         if (!type || !off || !bytes || !shape || !sec) {
             err = path + ": tensor " + name + " is incomplete";
             return false;
@@ -73,10 +82,29 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
         }
         r.offset = sec->offset + off->u64();
         p.tensors.emplace(name, std::move(r));
+      }
+      return true;
+    };
+    if (!add(*tj, "gguf")) return false;
+    const core::Json* dj = meta.get("draft");
+    if (!dj) return true;
+    const auto set = [&](const char* k) {
+        const core::Json* j = dj->get(k);
+        return j && j->is_number() ? j->num() : 0.0;
+    };
+    DraftGeometry& d = p.draft;
+    d.layers = (int) set("layers"), d.width = (int) set("width"), d.block = (int) set("block"), d.window = (int) set("window"), d.head_dim = (int) set("head_dim");
+    d.words = (int) set("words"), d.embd_scale = (float) set("embd_scale"), d.eps = (float) set("eps"), d.rope_theta = (float) set("rope_theta");
+    const core::Json* dt = dj->get("tensors");
+    err = dt && dt->is_object() ? check_draft(d) : "the drafter has no tensors";
+    if (!err.empty()) {
+        err = path + ": " + err;
+        return false;
     }
-    return true;
+    return add(*dt, "draft");
 }
 
+Dory2Model::Dory2Model() = default;
 Dory2Model::~Dory2Model() {
     if (stream_) cudaStreamDestroy(stream_);
     for (void* p : dev_) cudaFree(p);
@@ -140,6 +168,50 @@ bool Dory2Model::mat(const std::string& name, int64_t rows, int64_t K, core::Loa
     weight_bytes_ += want;
     if (m.fmt == wg::Format::Bf16) return true;
     return m.fmt == wg::Format::F8 ? vec(name + ".scale", rows, reads, m.rs, err) : vec(name + ".scale", 1, reads, m.scale, err);
+}
+
+bool Dory2Model::load_drafter(core::LoadPlan& reads, std::string& err) {
+    const DraftGeometry& d = pack_.draft;
+    auto w = std::make_unique<DraftWeights>();
+    w->words = d.words, w->embd_scale = d.embd_scale, w->eps = d.eps;
+    const int64_t D = kDraftWidth, E = kEmbd;
+    const auto it = pack_.tensors.find("draft.slot");
+    if (it == pack_.tensors.end() || it->second.type != kTypeI32 || it->second.bytes != (uint64_t) kVocab * 4) {
+        err = "draft.slot is not I32 [" + std::to_string(kVocab) + "]";
+        return false;
+    }
+    std::vector<int32_t> slot((size_t) kVocab);   // read here: a row past the head must not reach the card
+    int32_t* on_card = static_cast<int32_t*>(device_buf(slot.size() * 4));
+    if (!platform::pread_all(fd_, slot.data(), slot.size() * 4, it->second.offset) ||
+        std::any_of(slot.begin(), slot.end(), [&](int32_t s) { return s < -1 || s >= d.words; })) {
+        err = "draft.slot does not fit the drafter's head";
+        return false;
+    }
+    if (!on_card || core::device_copy(on_card, slot.data(), slot.size() * 4, cudaMemcpyHostToDevice) != cudaSuccess) {
+        err = "out of device memory loading draft.slot";
+        return false;
+    }
+    w->slot = on_card, weight_bytes_ += slot.size() * 4;
+    bool ok = mat("draft.ctx_rows", D, E, reads, w->ctx_rows, err) && mat("draft.ctx_embd", D, E, reads, w->ctx_embd, err) &&
+              mat("draft.out", E, D, reads, w->out, err) && mat("draft.head", d.words, E, reads, w->head, err) &&
+              mat("draft.step_embd", D, E, reads, w->step_embd, err) && mat("draft.step_gate", 2 * D, D, reads, w->step_gate, err) &&
+              mat("draft.step_up", 2 * D, D, reads, w->step_up, err) && mat("draft.step_down", D, 2 * D, reads, w->step_down, err) &&
+              vec("draft.ctx_norm", D, reads, w->ctx_norm, err) && vec("draft.out_norm", D, reads, w->out_norm, err) &&
+              vec("draft.step_norm", D, reads, w->step_norm, err) && vec("draft.mask", kBlock * D, reads, w->mask, err);
+    w->layers.resize((size_t) d.layers);
+    for (int l = 0; ok && l < d.layers; ++l) {
+        DraftLayer& L = w->layers[(size_t) l];
+        const std::string b = "draft.layers." + std::to_string(l) + ".";
+        ok = mat(b + "q", D, D, reads, L.q, err) && mat(b + "k", D, D, reads, L.k, err) && mat(b + "v", D, D, reads, L.v, err) &&
+             mat(b + "ctx_k", D, D, reads, L.ctx_k, err) && mat(b + "ctx_v", D, D, reads, L.ctx_v, err) && mat(b + "o", D, D, reads, L.o, err) &&
+             mat(b + "gate", 3 * D, D, reads, L.gate, err) && mat(b + "up", 3 * D, D, reads, L.up, err) && mat(b + "down", D, 3 * D, reads, L.down, err) &&
+             vec(b + "attn_norm", D, reads, L.attn_norm, err) && vec(b + "ffn_norm", D, reads, L.ffn_norm, err) &&
+             vec(b + "q_norm", kDraftHead, reads, L.q_norm, err) && vec(b + "k_norm", kDraftHead, reads, L.k_norm, err);
+        if (ok && (L.k.fmt != L.v.fmt || L.ctx_k.fmt != L.ctx_v.fmt || L.gate.fmt != L.up.fmt)) err = b + "*: one product's matrices in two formats", ok = false;
+    }
+    if (ok && w->step_gate.fmt != w->step_up.fmt) err = "draft.step_*: one product's matrices in two formats", ok = false;
+    if (ok) draft_ = std::move(w);
+    return ok;
 }
 
 // a * b on the card, once at load: a gate folded into a matrix's row scales
@@ -229,8 +301,9 @@ model::Result Dory2Model::plan(const model::LoadRequest& req, core::LoadPlan& re
         if (l >= g.n_in) ok = ok && mat(b + "adapter_down", kAdapter, kEmbd, reads, w.ad, err) && mat(b + "adapter_up", kEmbd, kAdapter, reads, w.au, err);
         if (!ok) return fail(err);
     }
+    if (pack_.draft.layers > 0 && spec_ >= 2 && !load_drafter(reads, err)) return fail(err);
     for (const int K : {loops_, 1}) {   // the target's loops, and the drafts' one
-        if (K == 1 && loops_ > 1 && spec_ < 2) break;
+        if (K == 1 && loops_ > 1 && (spec_ < 2 || draft_)) break;
         for (int k = 0; k < K; ++k) {
             const std::string b = "loop." + std::to_string(K) + "." + std::to_string(k) + ".";
             Seam& e2 = seam_[{K, k}];
@@ -250,7 +323,7 @@ model::Result Dory2Model::plan(const model::LoadRequest& req, core::LoadPlan& re
     }
     size_t free_b = 0, total_b = 0;
     core::gpu_mem_info(&free_b, &total_b);
-    const uint64_t need = scratch_bytes(ctx_) + (uint64_t) std::max(req.sessions, 1) * session_bytes(g, loops_, ctx_, int8_) + kGraphRoom +
+    const uint64_t need = scratch_bytes(ctx_) + (uint64_t) std::max(req.sessions, 1) * (session_bytes(g, loops_, ctx_, int8_) + (draft_ ? draft_session_bytes(*draft_) : 0)) + kGraphRoom +
                           (req.vram_reserve_given ? (uint64_t) std::max(req.vram_reserve_mib, 0) * kMiB : 0);
     if (need > free_b)
         return {model::Status::Error, core::refuse_settings("--max-context " + std::to_string(ctx_) + " needs " + std::to_string(need >> 20) + " MiB, " +
@@ -312,6 +385,10 @@ model::Result Dory2Model::attach(const model::LoadRequest& req, std::vector<std:
     x_.ws.partial_floats *= groups, x_.ws.tickets_n *= groups;
     x_.ws.partial = f(std::max<size_t>(1, x_.ws.partial_floats)), x_.ws.tickets = reinterpret_cast<int32_t*>(f(std::max<size_t>(1, x_.ws.tickets_n)));
     if (!ok || cudaMemset(x_.ws.tickets, 0, std::max<size_t>(1, x_.ws.tickets_n) * 4) != cudaSuccess) return fail("out of device memory for the windows' scratch");
+    if (draft_) {
+        draft_x_ = std::make_unique<DraftScratch>();
+        if (!lay_draft(*draft_, *draft_x_, [this](size_t n) { return device_buf(n); })) return fail("out of device memory for the drafter's scratch");
+    }
     for (int i = 0; i < std::max(req.sessions, 1); ++i) {
         std::string err;
         auto s = make_session(*this, err);

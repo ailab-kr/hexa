@@ -2,6 +2,7 @@
 //
 // The recurrent state after p tokens lies in slot p % kStates, so a window leaves the state of each of its rows and the
 // next one may start at any of them. lo_ .. hi_ are the positions whose states are there.
+#include "models/dory2/drafter.hpp"
 #include "models/dory2/model.hpp"
 
 #include "basalt/core/conversation_cache.hpp"
@@ -16,6 +17,7 @@
 #include "basalt/program/expert_spill.hpp"
 
 #include <algorithm>
+#include <cstring>
 
 namespace basalt::models::dory2 {
 namespace {
@@ -77,6 +79,16 @@ public:
             return core::device_take(own_, bytes, ok);
         });
         std::fill(chance_, chance_ + kRows, 0.9f);
+        if (m_.drafter()) {
+            block_ = std::make_unique<Drafter>(*m_.drafter(), m_.embd(), m_.draft_scratch(), st_);
+            if (!block_->init([this](size_t bytes) {
+                    bool got = true;
+                    return core::device_take(own_, bytes, got);
+                })) {
+                err = "out of device memory for a conversation's drafter";
+                return false;
+            }
+        }
         return true;
     }
 
@@ -98,6 +110,7 @@ public:
             x_.hin_of = nullptr;
             if (!run(Part::Input, 0, T, false) || !run(Part::Target, 0, T, false) || cudaStreamSynchronize(st_) != cudaSuccess) return broken("the prompt failed");
             lo_ = hi_ = pos + T;
+            if (block_) block_->note(r.tokens + t0, pos, T);
             t0 += T;
             if (r.progress) r.progress(t0);
             if (t0 < r.n_tokens && r.stop && r.stop()) break;
@@ -125,6 +138,7 @@ public:
             if (!run(Part::Target, 0, T, true)) return broken("the window failed");
             x_.hin_of = nullptr;
             lo_ = std::max(lo_, pos + T - kRows), hi_ = pos + T;
+            if (block_) block_->note(tok, pos, T);
             head_rows_ = T;
             if (want) {
                 std::string err;
@@ -148,10 +162,17 @@ public:
             for (int i = 0; i < std::min(kept + 1, offered_); ++i) chance_[i] += 0.05f * ((i < kept ? 1.0f : 0.0f) - chance_[i]);
         }
         draft_pos_ = pos, offered_ = n;
-        tokens(&anchor, 0, 1);
+        if (!block_) tokens(&anchor, 0, 1);
         bk::SamplerParams sp = sampling_;
         sp.counter += (uint64_t) std::max<int64_t>(0, pos - sampled_pos_);
         sp.logit_bias = draws_.bias();
+        if (block_) {
+            std::string err;
+            if (!block_->draft(anchor, pos, n, sp, err)) return broken("a draft failed: " + err);
+            offered_ = n;
+            if (n > 0 && cudaMemcpyAsync(pick_h_ + kRows, block_->tokens(), 2 * kRows * 4, cudaMemcpyDeviceToHost, st_) != cudaSuccess) return broken("a draft failed");
+            return {};
+        }
         for (int i = 0; i < n; ++i) {
             position(pos + i);
             if (!run(Part::Input, i, 1, true) || !run(Part::Draft, i, 1, true)) return broken("a draft failed");
@@ -168,9 +189,10 @@ public:
         if (core::window_sync::host_sync(st_) != cudaSuccess) return broken("a draft failed");
         const int32_t* t = pick_h_ + kRows;
         std::copy(t, t + offered_, in_tok_);   // the last draft's own input row did not run
-        in_n_ = offered_;
+        in_n_ = block_ ? 0 : offered_;
         n = offered_ = std::min(offered_, max_n);
         for (int i = 0; i < n; ++i) ids[i] = t[i + 1], conf[i] = chance_[i];
+        if (block_ && n > 0) std::memcpy(conf, t + kRows, (size_t) n * 4);
         return {};
     }
 
@@ -212,6 +234,7 @@ public:
     }
     model::Result running_restored(int64_t pos, const uint8_t*) override {
         lo_ = hi_ = pos, offered_ = 0;
+        if (block_) block_->restart(pos);
         return {};
     }
 
@@ -255,6 +278,7 @@ private:
 
     model::Result broken(const std::string& what) {
         lo_ = 1, hi_ = 0, offered_ = 0;   // no state left to go on from
+        if (block_) block_->restart(0);
         return {model::Status::Error, "dory2: " + what};
     }
 
@@ -372,8 +396,11 @@ private:
             const int at_l = g_.n_in + g_.n_loop + l;
             layer(at_l, out_[(size_t) l], &m_.cond(K, K - 1, at_l), x_.s, T, keep);
         }
-        if (!keep) return;   // a prompt's rows ask for no head
+        const bool rows = block_ && part == Part::Target;
+        if (!keep && !rows) return;   // a prompt's rows ask for no head
         norm(x_.s, m_.out_norm, nullptr, nullptr, nullptr, x_.act, T, st_);
+        if (rows) block_->keep_rows(x_.act, x_.pos, T);
+        if (!keep) return;
         one(m_.head(), x_.act, part == Part::Target ? logits_ : x_.dlogits, T);
     }
 
@@ -451,6 +478,7 @@ private:
     std::vector<void*> own_;
     std::vector<Cache> in_, loop_, out_, recurrent_, cells_;
     std::map<std::tuple<int, int, int, bool>, core::CapturedGraph> graphs_;
+    std::unique_ptr<Drafter> block_;   // the pack's block drafter
     core::HeadDraws draws_;
     float *logits_ = nullptr, *lp_ = nullptr;
     int32_t *pick_ = nullptr, *pick_h_ = nullptr, *d_hist_ = nullptr;
