@@ -652,7 +652,7 @@ struct TokenNames {
     /// The role word after `turn` that opens a system turn (empty: none known): leading system turns are one system prompt.
     std::string system_role;
     /// The tokens of a note the template itself puts at a user turn's end (empty: none): no part of what the user wrote.
-    std::vector<std::string> turn_note;
+    std::vector<std::string> turn_note = {};
 };
 
 class FlagArgs;
