@@ -8,8 +8,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <random>
+#include <utility>
 #include <vector>
 
 using namespace basalt::models::dory2;
@@ -153,7 +155,7 @@ int main(int argc, char** argv) {
     float *d_k = up(k), *d_v = up(v);
     kv_store(d_k, d_v, pos, nullptr, nullptr, q8, 5, nullptr);
     double off = 0;
-    for (const auto& [codes, x] : {std::pair{q8.k, &k}, {q8.v, &v}}) {
+    for (const auto& [codes, x] : std::vector<std::pair<const int8_t*, const std::vector<float>*>>{{q8.k, &k}, {q8.v, &v}}) {
         const auto c = down(codes, (size_t) 8 * n);
         for (int g = 0; g < 5 * n / 64; ++g) {
             double amax = 0;

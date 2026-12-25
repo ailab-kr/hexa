@@ -7,6 +7,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace basalt;
@@ -40,7 +41,7 @@ int main() {
     check(a->token_names().eos[0] == "<|im_end|>", "a reply ends on <|im_end|>");
     check(a->token_names().reply_role == "ass" && a->token_names().turn_note.size() == 7, "the reply header's first token and the short thinking's note");
     check(a->tool_form().calls_end == std::string(1, 10), "a newline may end the last call");
-    for (const auto& [loops, spec] : {std::pair{1, 0}, {2, 3}, {3, 4}, {4, 4}}) {
+    for (const auto& [loops, spec] : std::vector<std::pair<int, int>>{{1, 0}, {2, 3}, {3, 4}, {4, 4}}) {
         program::CommonOptions o;
         o.loops = loops;
         check(!a->finish_flags(o) && o.spec == spec, "the window follows the loops");
