@@ -52,7 +52,7 @@ public:
     PreTokenizer pretokenizer() const override { return {"dory2", pretok_dory2, true}; }
     // the vocabulary writes "assistant" in two tokens: the first one tells the reply's header from the other roles
     model::TokenNames token_names() const override { return {{"<|im_end|>", "</s>"}, "<|im_start|>", "", "", "ass", "system", kShortThinkingNote}; }
-    program::GpuModes gpu_modes() const override { return {}; }
+    program::GpuModes gpu_modes() const override { return {0, 0, 0}; }
     // a slot holds the caches of its whole context, so slots are asked for, never the default
     int max_slots() const override { return 8; }
     bool reads_beside(const program::CommonOptions&) const override { return false; }
