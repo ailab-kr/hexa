@@ -35,3 +35,7 @@ answers and what it does not is on its [page](glm-5-3-flash.md), in
 [Not measured](glm-5-3-flash.md#not-measured) - including its number in the [BF16 gate](../precision/quality.md) next to
 the engine measured against llama.cpp over the same IQ1_S bytes, and what its expert tier does to the
 reproducibility of any measurement in this table.
+
+Dory 2.0 4B (`dory2`) is a small dense text model that runs its middle layers one to four times a token. It takes about
+5 GiB of a card with a 65,536-token context. There is no published pack: its [page](dory2.md) ([한국어](dory2.ko.md)) builds
+one from NVIDIA's releases.
