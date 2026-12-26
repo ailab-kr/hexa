@@ -112,6 +112,11 @@ quantized) and a tree window's kept path.
 
 ## Slots
 
+With a hybrid MLP, one slot on one card, `--spec 16` and `--kv-pool full`, only the narrow eight-row
+verification window is eligible for CUDA Graph replay. Other widths run the same operations directly
+to avoid creating graphs for infrequent shapes. The verifier still checks all proposed rows.
+The full pool reserves memory at startup. See [KV pool sizing](../running.md) before enabling it.
+
 One request runs at a time unless `--max-running N` asks for up to 64 ([running](../running.md#concurrent-requests)). A
 slot's caches, its logits and the drafter's rings come from the KV pool ([continuous batching](../architecture/continuous.md))
 while it holds a conversation, beside one conversation of the whole `--max-context`, so an idle slot costs only a few
