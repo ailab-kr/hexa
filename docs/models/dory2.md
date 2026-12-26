@@ -43,7 +43,7 @@ On Windows use `.\bin\basalt.exe` and create `models` with `mkdir models`.
 | `--reasoning-effort` | `high` (default), `low`, `none` | `low` asks for the model's short thinking. `none` is quick and much less accurate. |
 | `--max-context` | up to 262,144 | Allocated whole at the start. |
 | `--kv` | `int8` (default), `fp16` | |
-| `--spec` | 0 to 7; default 3, 4 past two loops, 0 at one loop | The model drafts with one loop and checks with all of them. |
+| `--spec` | 0 to 7; default 7 with a [block drafter](#block-drafter), else 3, 4 past two loops, 0 at one loop | Without a block drafter the model drafts with one loop and checks with all of them. |
 | `--max-running` | 1 to 8 | Each slot holds a whole context. Slots take turns; their windows are not batched. |
 
 NVIDIA recommends temperature 1.0 and top-p 0.95, which the pack sets. For tools and extraction, a request may set
@@ -76,6 +76,21 @@ One RTX 5070 Ti at 300 W, two loops, a 65,536-token context, `low` effort, tempe
 Prompts are read at 2,400 to 2,900 tokens/s and replies written at about 140 to 200 tokens/s, both slower with a longer context.
 These are small sets that show the port works; they do not rank models.
 
+## Block drafter
+
+A pack may hold a small second network (98 MiB) that drafts up to six tokens in one pass. The engine uses it when it is
+there. The target still checks every draft, so greedy output does not change. No drafter is published yet; one is added to a
+pack, or taken out again, with
+
+   ```sh
+   uv run --locked python tools/convert/dory2_draft_attach.py --into models/Dory-2.0-4B-NVFP4.basalt --drafter DIR --undo-dir undo
+   uv run --locked python tools/convert/dory2_draft_attach.py --into models/Dory-2.0-4B-NVFP4.basalt --undo undo
+   ```
+
+Measured on the same RTX 5070 Ti, two loops, `low` effort: six short questions went from 215 to 287 tokens/s, and 206 tasks
+(tools, SQL, bug fixes, extraction, reasoning, long documents) took 1.36 times less time at temperature 0 and 1.37 at 0.3.
+All 206 replies were the same text with and without it, at 0.3 with the same seed. It adds about 0.2 GiB on the card.
+
 ## Korean
 
 Dory mixes English, Chinese and Japanese words into Korean text. BF16 weights do the same, so it is not a matter of
@@ -95,8 +110,10 @@ block's rows enter every loop again, and each loop has gains, shifts and gates o
 K = 1 to 4. A layer mixes tokens with a gated delta product (a recurrent state), with attention without rotary positions, or
 is a squared-ReLU MLP.
 
-- **Drafts:** one loop over the caches of the last loop. A draft writes its rows there and the check writes each of them
+- **Drafts** without a block drafter: one loop over the caches of the last loop. A draft writes its rows there and the check writes each of them
   again, so drafts keep no memory of their own.
+- **Block drafter:** four layers of attention over the target's last 1,024 head rows and a SwiGLU, then a small step from each
+  drafted token to the next.
 - **Windows:** the recurrent state after each of a window's rows stays, so refused drafts are cut off by starting the next
   window at an earlier state.
 - **Prompts:** chunks of 256 tokens. A prompt read in parts gives the same bits as one read whole. Checkpoints near the end

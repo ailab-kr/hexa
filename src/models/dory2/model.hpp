@@ -4,7 +4,8 @@
 // positions, the others are squared-ReLU MLPs.
 //
 // Drafting: the same weights run one loop. A draft reads the caches of the target's last loop and writes its own rows there;
-// the target writes each of those rows again when it checks the window, so the drafts keep no memory of their own.
+// the target writes each of those rows again when it checks the window, so the drafts keep no memory of their own. A pack with
+// a block drafter (drafter.hpp) drafts with that instead.
 #pragma once
 
 #include "basalt/core/model_file.hpp"
@@ -29,8 +30,10 @@ constexpr int kMaxLoops = 4, kDefaultLoops = 2;
 constexpr int kRows = kStates - 1;     ///< a decode window's rows: each one's state stays, and the one before them
 constexpr int kChunk = 256;            ///< a prompt chunk's rows
 
-/// The drafts' rows a window takes by default, the anchor included: 0 with one loop, which has nothing to draft with.
-constexpr int default_spec(int loops) { return loops < 2 ? 0 : loops < 3 ? 3 : 4; }
+constexpr int kBlockSpec = kRows;      ///< a window's rows with a block drafter, at any loops: a wider window costs little
+/// The rows a window takes by default, the anchor included: without a block drafter 0 at one loop, which has nothing to
+/// draft with.
+constexpr int default_spec(int loops, bool block) { return block ? kBlockSpec : loops < 2 ? 0 : loops < 3 ? 3 : 4; }
 
 struct Geometry {
     int n_in = 0, n_loop = 0, n_out = 0;   ///< the input, looped and output blocks' layers
@@ -45,14 +48,22 @@ struct TensorRef {
     uint64_t offset = 0, bytes = 0;
 };
 
+/// The `draft` section's settings; layers 0: the pack has no drafter.
+struct DraftGeometry {
+    int layers = 0, width = 0, block = 0, window = 0, head_dim = 0, words = 0;
+    float embd_scale = 1.0f, eps = 0.0f, rope_theta = 0.0f;
+};
+
 struct Pack {
     core::ModelFile file;
     Geometry geo;
+    DraftGeometry draft;
     std::map<std::string, TensorRef> tensors;
 };
 bool open_pack(const std::string& path, Pack& p, std::string& err);
 /// The geometry's own checks, apart from the file.
 std::string check_geometry(const Geometry& g);
+std::string check_draft(const DraftGeometry& d);
 
 struct Mat {
     wg::Format fmt = wg::Format::F8;
@@ -81,8 +92,12 @@ struct Scratch {
     wg::Workspace ws;
 };
 
+struct DraftWeights;
+struct DraftScratch;
+
 class Dory2Model final : public model::LoadedModel {
 public:
+    Dory2Model();
     ~Dory2Model() override;
     const model::ModelDesc& desc() const override { return desc_; }
     int64_t context() const override { return ctx_; }
@@ -97,6 +112,9 @@ public:
     uint64_t host_bytes() const { return host_bytes_; }
     cudaStream_t stream() const { return stream_; }
     Scratch& scratch() { return x_; }
+    /// The pack's block drafter, null without one or with drafts off.
+    const DraftWeights* drafter() const { return draft_.get(); }
+    DraftScratch& draft_scratch() { return *draft_x_; }
     const Layer& layer(int l) const { return layers_[(size_t) l]; }
     const Cond& cond(int K, int k, int l) const { return cond_.at({K, k, l}); }
     const Seam& seam(int K, int k) const { return seam_.at({K, k}); }
@@ -109,6 +127,7 @@ private:
     void* device_buf(size_t bytes);
     bool vec(const std::string& name, int64_t n, core::LoadPlan& reads, const float*& out, std::string& err);
     bool mat(const std::string& name, int64_t rows, int64_t K, core::LoadPlan& reads, Mat& m, std::string& err);
+    bool load_drafter(core::LoadPlan& reads, std::string& err);
     const float* folded(const float* a, const float* b, int n);
 
     model::ModelDesc desc_;
@@ -126,6 +145,8 @@ private:
     Mat head_, loop_p_;
     cudaStream_t stream_ = nullptr;
     Scratch x_;
+    std::unique_ptr<DraftWeights> draft_;
+    std::unique_ptr<DraftScratch> draft_x_;
 };
 
 /// The device bytes a session of `context` cells holds, and what the sessions share.
