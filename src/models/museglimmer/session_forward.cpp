@@ -49,7 +49,11 @@ bool Session::forward(const int32_t* tokens, int rows, int64_t pos0, int head, s
     if (m_.cut().split()) return split_window(rows, head, keys, logits_, key, err) && check(err);
     auto it = graphs_.find(key);
     if (it != graphs_.end()) return it->second.launch(stream_, err) && check(err);
-    if (direct_.insert(key).second) {   // a shape's first window runs direct
+    // With a full pool, graph creation for infrequent hybrid window widths can dominate
+    // allocation latency. Only promote the drafter's common narrow width to replay.
+    const bool direct_only = g_.hybrid && m_.has_drafter() && m_.sessions() == 1 && m_.flags().spec == kRows
+                             && m_.kv_pool().floor_asked == core::kKvFloorFull && rows != kNarrowRows;
+    if (direct_only || direct_.insert(key).second) {
         body(rows, head, keys, logits_, tree);
         return check(err);
     }
