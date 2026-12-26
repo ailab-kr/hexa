@@ -30,9 +30,10 @@ constexpr int kMaxLoops = 4, kDefaultLoops = 2;
 constexpr int kRows = kStates - 1;     ///< a decode window's rows: each one's state stays, and the one before them
 constexpr int kChunk = 256;            ///< a prompt chunk's rows
 
-/// The drafts' rows a window takes by default, the anchor included: 0 with one loop, which has nothing to draft with.
-constexpr int default_spec(int loops) { return loops < 2 ? 0 : loops < 3 ? 3 : 4; }
-constexpr int kBlockSpec = kRows;      ///< the same with a block drafter, at any loops: a wider window costs little
+constexpr int kBlockSpec = kRows;      ///< a window's rows with a block drafter, at any loops: a wider window costs little
+/// The rows a window takes by default, the anchor included: without a block drafter 0 at one loop, which has nothing to
+/// draft with.
+constexpr int default_spec(int loops, bool block) { return block ? kBlockSpec : loops < 2 ? 0 : loops < 3 ? 3 : 4; }
 
 struct Geometry {
     int n_in = 0, n_loop = 0, n_out = 0;   ///< the input, looped and output blocks' layers

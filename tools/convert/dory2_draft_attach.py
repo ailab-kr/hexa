@@ -1,12 +1,12 @@
 """A block drafter joins a dory2 pack as its `draft` section; no other section moves.
 
-  python tools/convert/dory2_draft_attach.py --into PACK.basalt --drafter DIR --undo-dir NEWDIR [--format nvfp4|bf16]
+  python tools/convert/dory2_draft_attach.py --into PACK.basalt --drafter DIR --undo-dir NEWDIR
   python tools/convert/dory2_draft_attach.py --into PACK.basalt --undo NEWDIR        the pack as it was, bit for bit
 
 DIR holds model.safetensors (the drafter's BF16 matrices, FP32 vectors and its words' ids, `words`) and config.json. The
-matrices go in as NVFP4 planes (each block of 16 values under the scale of least squared error) or BF16 as trained (the
-gated pairs NVFP4 either way: the engine runs those in 4 bits only). The target checks every draft, so their rounding changes the speed, never the output. meta.draft records the settings and where
-each tensor lies in the section.
+matrices go in as NVFP4 planes (each block of 16 values under the scale of least squared error). The target checks every
+draft, so their rounding changes the speed, never the output. meta.draft records the settings and where each tensor lies in
+the section.
 
 Needs numpy.
 """
@@ -27,7 +27,7 @@ import checkpoint_qwen35 as Q35  # noqa: E402
 from dfly_attach import read_header  # noqa: E402
 from model_file import ModelFile, append_section, undo_append  # noqa: E402
 
-SECTION, TYPE_ID = "draft", {"F32": 0, "I32": 26, "BF16": 30, "NVFP4_PLANES": 45}
+SECTION, TYPE_ID = "draft", {"F32": 0, "I32": 26, "NVFP4_PLANES": 45}
 LAYER = ("q", "k", "v", "ctx_k", "ctx_v", "o", "gate", "up", "down", "attn_norm", "ffn_norm", "q_norm", "k_norm")
 SHARED = ("ctx_rows", "ctx_embd", "ctx_norm", "mask", "step_embd", "step_norm", "step_gate", "step_up", "step_down", "out_norm", "out", "head", "words")
 
@@ -45,17 +45,15 @@ def slots(words: np.ndarray, vocab: int) -> np.ndarray:
     return s
 
 
-def matrix(raw: np.ndarray, shape: list[int], fmt: str) -> tuple[bytes, str, float | None]:
-    """A BF16 matrix's bytes as stored, its type, and an NVFP4 matrix's scale."""
-    if fmt == "bf16":
-        return raw.tobytes(), "BF16", None
+def matrix(raw: np.ndarray, shape: list[int]) -> tuple[bytes, float]:
+    """A BF16 matrix as NVFP4 planes, and its scale."""
     if shape[0] % 128 or shape[1] % 64:
         die(f"a matrix of {shape[0]} x {shape[1]} is not whole NVFP4 tiles")
     codes, sc, s = checkpoint_experts.nvfp4_quantize((raw.astype(np.uint32) << np.uint32(16)).view(np.float32).reshape(shape))
-    return codes.tobytes() + Q35.nvfp4_scale_tiles(sc).tobytes(), "NVFP4_PLANES", float(np.float32(s))
+    return codes.tobytes() + Q35.nvfp4_scale_tiles(sc).tobytes(), float(np.float32(s))
 
 
-def attach(pack: pathlib.Path, folder: pathlib.Path, fmt: str, undo: str) -> None:
+def attach(pack: pathlib.Path, folder: pathlib.Path, undo: str) -> None:
     m = ModelFile(str(pack))
     meta = json.loads(m.read("meta"))
     if meta.get("arch") != "dory2":
@@ -87,12 +85,11 @@ def attach(pack: pathlib.Path, folder: pathlib.Path, fmt: str, undo: str) -> Non
                 elif t["dtype"] == "F32":
                     put(n, raw.tobytes(), "F32", [raw.size // 4])
                 else:
-                    blob, kind, scale = matrix(raw.view("<u2"), t["shape"], "nvfp4" if n.endswith(("gate", "up")) else fmt)
-                    put(n + ".weight", blob, kind, t["shape"])
-                    if scale is not None:
-                        put(n + ".scale", np.float32(scale).tobytes(), "F32", [1])
+                    blob, scale = matrix(raw.view("<u2"), t["shape"])
+                    put(n + ".weight", blob, "NVFP4_PLANES", t["shape"])
+                    put(n + ".scale", np.float32(scale).tobytes(), "F32", [1])
             f.close()
-            meta[SECTION] = {"section": SECTION, "format": fmt, **{k: v for k, v in cfg.items() if k != "model_type"}, "tensors": tens}
+            meta[SECTION] = {"section": SECTION, "format": "nvfp4", **{k: v for k, v in cfg.items() if k != "model_type"}, "tensors": tens}
             append_section(str(pack), SECTION, f.name, json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), undo)
         except (ValueError, FileExistsError) as e:
             die(str(e))
@@ -111,13 +108,12 @@ def main() -> None:
     p.add_argument("--drafter", type=pathlib.Path)
     p.add_argument("--undo-dir")
     p.add_argument("--undo")
-    p.add_argument("--format", choices=("nvfp4", "bf16"), default="nvfp4")
     a = p.parse_args()
     if a.undo:
         undo_append(str(a.into), a.undo)
         print(f"done: {a.into} as it was")
     elif a.drafter and a.undo_dir:
-        attach(a.into, a.drafter, a.format, a.undo_dir)
+        attach(a.into, a.drafter, a.undo_dir)
     else:
         p.error("--drafter and --undo-dir, or --undo")
 

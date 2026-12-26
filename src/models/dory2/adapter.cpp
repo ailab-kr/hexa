@@ -62,7 +62,7 @@ public:
         o.loops = (int) value.number;
         return true;
     }
-    int planned_spec(const program::CommonOptions& o) const override { return o.spec_given ? o.spec : default_spec(o.loops); }
+    int planned_spec(const program::CommonOptions& o) const override { return o.spec_given ? o.spec : default_spec(o.loops, has_drafter(o.model)); }
     std::optional<int> finish_flags(program::CommonOptions& o) const override {
         if (const auto code = model::check_kv(kv_formats(), o.kv, "basalt dory2")) return code;
         if (o.loops < 1 || o.loops > kMaxLoops) {
@@ -75,6 +75,13 @@ public:
         }
         o.spec = planned_spec(o);
         return std::nullopt;
+    }
+
+private:
+    static bool has_drafter(const std::string& path) {
+        core::ModelFile file;
+        std::string err;
+        return !path.empty() && file.open(path, err) && file.load_meta(err) && file.meta().get("draft") != nullptr;
     }
 };
 

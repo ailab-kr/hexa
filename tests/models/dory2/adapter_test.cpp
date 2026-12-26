@@ -46,6 +46,7 @@ int main() {
         o.loops = loops;
         check(!a->finish_flags(o) && o.spec == spec, "the window follows the loops");
     }
+    check(d2::default_spec(1, true) == d2::kBlockSpec && d2::default_spec(2, true) == d2::kBlockSpec, "a pack's drafter fills the window at any loops");
     for (const int bad : {0, 5}) {
         program::CommonOptions o;
         o.loops = bad;
