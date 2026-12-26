@@ -3,6 +3,7 @@
 #include "models/dory2/model.hpp"
 
 #include "basalt/core/loader.hpp"
+#include "basalt/program/options.hpp"
 
 #include <cuda_runtime.h>
 
@@ -37,8 +38,10 @@ int main(int argc, char** argv) {
     if (pack.empty() || cudaGetDeviceCount(&devices) != cudaSuccess || devices == 0) return 77;
     const auto adapter = d2::make_adapter();
     for (const int loops : {1, 2, 4}) {
+        program::CommonOptions flags;
+        flags.model = pack, flags.loops = loops;
         model::LoadRequest req;
-        req.paths = {pack}, req.loops = loops, req.spec = std::max(2, d2::default_spec(loops)), req.max_context = 4096;
+        req.paths = {pack}, req.loops = loops, req.spec = std::max(2, adapter->planned_spec(flags)), req.max_context = 4096;
         model::Started started;
         need(adapter->start(req, started), "the start");
         model::ModelSession& s = *started.sessions.at(0);
