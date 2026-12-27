@@ -1,3 +1,4 @@
+#include "lora_reader.hpp"
 // src/models/museglimmer/model.cpp - loads a Muse Glimmer pack: every weight to the main card as the release stores it, the
 // norms' BF16 weights made fp32 factors, the context sized from what the weights leave, the sessions' caches from the KV
 // pool.
@@ -424,6 +425,19 @@ model::Result MuseGlimmerModel::plan(const model::LoadRequest& req, core::LoadPl
     const int64_t E = g.n_embd, Vr = g.vocab_rows();
     const int64_t qd = (int64_t) g.n_head * g.hd, kd = (int64_t) g.n_kv * g.hd;
 
+    std::vector<float> factors;
+    if (!req.lora.empty()) {
+        if (pack_.overlay.empty() || pack_.mx8 || E != lora::E || g.n_head != 32 || g.hd != 128 ||
+            kd != lora::V || g.n_layers <= lora::first + (lora::count - 1) * lora::step)
+            return fail("--lora requires the Glimmer 1.5 30B NVFP4 pack with --ffn-gguf");
+        try {
+            factors = lora::read(req.lora);
+        } catch (const std::exception& e) {
+            return fail(std::string("--lora: ") + e.what());
+        }
+        basalt::log::info("basalt museglimmer", "MAGMA Q/V LoRA rank 8: %s", req.lora.c_str());
+    }
+
     if (pack_.geo.hybrid) {   // the embedding's planes in host memory: a call's rows are gathered to the card (embed_stage)
         const TensorRef* t = pack_.find("token_embd.weight");
         if (!t || t->type != kTypeNvfp4Planes || t->bytes != (uint64_t) basalt::kernels::nvfp4p::bytes(Vr, E)) return fail("token_embd.weight is not NVFP4_PLANES");
@@ -521,6 +535,18 @@ model::Result MuseGlimmerModel::plan(const model::LoadRequest& req, core::LoadPl
             load_dev_ = device_of(card_of(l));
             w.rope = w.sh.window > 0 ? rope_swa_[(size_t) card_of(l)] : rope_full_;
             const uint64_t before = weight_bytes_;
+            const int offset = l - lora::first;
+            if (!factors.empty() && offset >= 0 && offset < lora::count * lora::step && offset % lora::step == 0) {
+                const core::OnDevice on(load_dev_);
+                constexpr size_t bytes = lora::floats * sizeof(float);
+                auto* dst = static_cast<float*>(device_buf(bytes));
+                if (!dst || cudaMemcpy(dst, factors.data() + offset / lora::step * lora::floats, bytes, cudaMemcpyHostToDevice) != cudaSuccess) {
+                    err = "cannot upload LoRA factors for " + b;
+                    return false;
+                }
+                w.adapter = dst;
+                weight_bytes_ += bytes;
+            }
             if (pack_.mx8) {
                 if (!mx8_mat(b + "attn_qgkv", 2 * qd + 2 * kd, E, layer_reads, layer_file, w.qgkv, err) ||
                     !mx8_mat(b + "attn_output", E, qd, layer_reads, layer_file, w.o, err) ||

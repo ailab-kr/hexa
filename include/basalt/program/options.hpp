@@ -80,6 +80,7 @@ struct CommonOptions {
     std::string expert_profile;
     int loops = model::flag_default::loops;   ///< --loops N: a looped model's runs of its middle layers a token
     std::string ffn_gguf;         ///< --ffn-gguf FILE: a GGUF the MLP's matrices are read from, for the model that takes it
+    std::string lora;             ///< --lora FILE, a fixed model adapter
     /// --vram-reserve-mib: the VRAM the main card leaves free, read once --vram-reserve-mib is given; unset, each model
     /// takes its own default (models/vram_reserve.hpp).
     int vram_reserve_mib = model::flag_default::vram_reserve_mib;

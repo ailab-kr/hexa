@@ -273,6 +273,7 @@ std::optional<int> store_flag(const model::FlagRow& row, const model::FlagValue&
     }
     case Flag::expert_profile: o.expert_profile = text; break;
     case Flag::ffn_gguf: o.ffn_gguf = text; break;
+    case Flag::lora: o.lora = text; break;
     case Flag::resident_budget_gib: {
         const char* raw = args.next(row.name);
         char* end = nullptr;
