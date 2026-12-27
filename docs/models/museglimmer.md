@@ -140,11 +140,13 @@ within the KV pages a regular 16-row block would need. When a whole series windo
 another window, the engine skips the intervening DFlash pass. The target checks every proposal. Sampling and
 grammars keep the regular window. With a GGUF's MLP the window stays at 16 rows.
 
-With an STQ pack (and with a GGUF's MLP) a window of up to 8 rows costs about an eighth less than one of 16, so the draft
-tree's later nodes are left out when their chances add up to less than a quarter of the first ones'. The output is the
-same; only which drafts are verified changes. RTX 5070 Ti 16 GB (300 W), `Muse-Glimmer-1.5-30B-STQ-3.00bpw-Attn3.50.basalt`,
-`--kv int8 --seed 1`, the bench fixtures: conv 176, struct 857 and prose 132 tok/s, against 179 / 614 / 127 with every
-window 16 rows and no wider lookup.
+With a GGUF's MLP a window of up to 8 rows costs about an eighth less than one of 16, so the draft tree's later nodes are
+left out when their chances add up to less than a quarter of the first ones'. An STQ pack verifies the whole tree: its
+windows of 9 to 16 rows read their activations ahead, which leaves the later rows cheaper than the tokens they keep. The
+output is the same either way; only which drafts are verified changes. A lone session on one card replays its drafter's
+passes from CUDA graphs. RTX 5070 Ti 16 GB (300 W), `Muse-Glimmer-1.5-30B-STQ-3.00bpw-Attn3.50.basalt`, `--kv int8
+--seed 1`, the bench fixtures: conv 195, struct 892 and prose 138 tok/s, against 177 / 870 / 133 with narrow windows and
+direct drafter passes. Nine Korean prompts (8,285 tokens): 103.9 tok/s against 101.1.
 
 ### Reading draft acceptance
 

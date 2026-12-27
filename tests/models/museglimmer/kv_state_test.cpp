@@ -133,12 +133,6 @@ void split_read(model::ModelSession& s, const model::PrefillRequest& p, const mo
 void run(const std::string& pack, const char* kv, bool drafter, bool split) {
     const std::unique_ptr<model::ModelAdapter> a = models::museglimmer::make_adapter();
     constexpr int kContext = 8192, kPrompt = 6600;   // past a window layer's ring of 4128 cells: the prompt wraps it
-    bool is_stq = false;
-    {
-        models::museglimmer::Pack pk;
-        std::string perr;
-        if (models::museglimmer::open_pack(pack, pk, perr)) is_stq = pk.has_stq;
-    }
     model::LoadRequest req;
     req.paths = {pack};
     req.max_context = kContext;
@@ -183,7 +177,7 @@ void run(const std::string& pack, const char* kv, bool drafter, bool split) {
     if (drafter) {
         need(s.draft_begin(lead.back(), at, 15), "draft_begin");
         need(s.draft_end(ids, conf, 15, nd, {}), "draft_end");
-        check(nd == 15 || (is_stq && nd == models::museglimmer::kNarrowRows - 1),   // (draft_end's narrow window)
+        check(nd == 15,
               "the drafter offers its window's drafts past the ring wrap" + at_kv);
     }
     const std::vector<uint8_t> state = save(s, at);

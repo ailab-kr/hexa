@@ -60,12 +60,6 @@ int main(int argc, char** argv) {
             return 77;
         }
     }
-    bool is_stq = false;
-    {
-        models::museglimmer::Pack pk;
-        std::string perr;
-        if (models::museglimmer::open_pack(pack, pk, perr)) is_stq = pk.has_stq;
-    }
     model::LoadRequest req;
     req.paths = {pack};
     req.max_context = 1024;
@@ -153,7 +147,7 @@ int main(int argc, char** argv) {
         int tn = 0;
         need(s[(size_t) i]->draft_begin(next[i], pos[i], kDrafts), "draft_begin");
         need(s[(size_t) i]->draft_end(tids, tconf, kDrafts, tn, {}), "draft_end");
-        bool marked = tn == kDrafts || (is_stq && tn == models::museglimmer::kNarrowRows - 1);   // (draft_end's narrow window)
+        bool marked = tn == kDrafts;
         for (int k = 0; k < tn; ++k) marked = marked && tconf[k] == 2.0f;
         check(marked && tids[0] == ids[i][0],
               "slot " + std::to_string(i) + " alone offers a tree of its window's marked nodes led by its path's first draft");
