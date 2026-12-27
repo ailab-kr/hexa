@@ -415,6 +415,7 @@ bool load_request(const basalt::program::CommonOptions& o, const basalt::core::M
     lreq.vision = o.vision;
     lreq.expert_profile = o.expert_profile;
     lreq.ffn_gguf = o.ffn_gguf;
+    lreq.lora = o.lora;
     lreq.loops = o.loops;
     if (o.serve && !o.expert_profile_save.empty()) {
         if (!basalt::core::check_profile_save_path(o.expert_profile_save, o.model, err)) return false;

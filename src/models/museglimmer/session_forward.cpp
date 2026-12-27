@@ -1,5 +1,6 @@
 // src/models/museglimmer/session_forward.cpp - a Muse Glimmer session's forward: a call's staging, the window's graph, the
 // layers' body and the draw.
+#include "models/museglimmer/lora.hpp"
 #include "models/museglimmer/session_internal.hpp"
 
 
@@ -325,6 +326,7 @@ void Session::layers(Shared& x, int l0, int l1, int rows, cudaStream_t st, bool 
         if (w.stq_qgkv.blob) stq_dense_gemm(dense_of(w.stq_qgkv), x.act, true, x.qg, QG, rows, x.stq, st);
         else product(x, w.qgkv, x.qg, QG, rows, x.act, st);
         adapt(x, l, {{At::Q, x.qg}, {At::Gate, x.qg + qd}, {At::K, x.qg + 2 * qd}, {At::V, x.qg + 2 * qd + kd}}, QG, x.act, rows, st);
+        if (w.adapter) lora::apply(w.adapter, x.x, w.attn_norm, g_.rms_eps, x.qp, x.qg, rows, st);
         Prep p;
         p.q = x.qg, p.k = x.qg + 2 * qd, p.v = x.qg + 2 * qd + kd, p.ldq = p.ldk = p.ldv = QG;
         p.pos = pos;

@@ -1,4 +1,5 @@
 // src/models/museglimmer/prompt.cpp - the prompt path of a Muse Glimmer session (prompt.hpp).
+#include "models/museglimmer/lora.hpp"
 #include "models/museglimmer/prompt.hpp"
 
 #include "basalt/adapter/apply.hpp"
@@ -496,6 +497,7 @@ void PromptPath::forward(int l0, int l1, int rows, int64_t pos0, const int32_t* 
             stq_rms_norm_f32(x_, w.attn_norm, g.rms_eps, rows, E, tmp_, st);
             adapt(l, {{At::Q, qg_}, {At::Gate, qg_ + qd}, {At::K, qg_ + 2 * qd}, {At::V, qg_ + 2 * qd + kd}}, QG, tmp_);
         }
+        if (w.adapter) lora::apply(w.adapter, x_, w.attn_norm, g.rms_eps, qp_, qg_, rows, st);
         Prep p;
         p.q = qg_, p.k = qg_ + 2 * qd, p.v = qg_ + 2 * qd + kd, p.ldq = p.ldk = p.ldv = QG, p.pos = pos;
         p.q_scale = g.q_scale / std::sqrt((float) g.hd), p.rope = w.rope, p.eps = g.rms_eps, p.sh = s, p.kv_type = m.layer_kv_type(l);

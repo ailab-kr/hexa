@@ -60,6 +60,7 @@ void pool_cells(const Geometry& g, KvType kv, std::vector<uint64_t>& full, std::
 namespace {
 // Why this pack or this start takes no adapter; null: it does.
 const char* no_adapters(const Pack& pack, const model::LoadRequest& req) {
+    if (pack.geo.hybrid) return "--adapter: a pack with --ffn-gguf takes no such adapter (--lora loads a MAGMA one)";
     if (pack.mx8) return "--adapter: this pack's 8-bit projections take no adapter, the NVFP4 or STQ pack does";
     if (req.gpus.mode == program::GpuMode::Split && req.gpus.cards.size() > 1) return "--adapter: this model's layer split takes no adapter";
     if (mlp_formats_mixed(pack))
@@ -280,45 +281,6 @@ bool MuseGlimmerModel::mat(const std::string& name, int64_t rows, int64_t K, cor
     return m.scale != nullptr;
 }
 
-bool MuseGlimmerModel::embed_stage_init(EmbedStage& s, int rows) const {
-    namespace np = basalt::kernels::nvfp4p;
-    const size_t nb = np::bytes(rows, geo().n_embd);
-    cudaEvent_t ev = nullptr;
-    void *dev = nullptr, *host = nullptr, *iota = nullptr;
-    if (cudaMalloc(&dev, nb) != cudaSuccess || cudaMalloc(&iota, (size_t) rows * 4) != cudaSuccess || cudaMallocHost(&host, nb) != cudaSuccess ||
-        cudaEventCreateWithFlags(&ev, cudaEventDisableTiming) != cudaSuccess) {
-        cudaGetLastError();
-        return false;
-    }
-    std::memset(host, 0, nb);
-    cudaMemset(dev, 0, nb);
-    std::vector<int32_t> t((size_t) rows);
-    for (int i = 0; i < rows; ++i) t[(size_t) i] = i;
-    cudaMemcpy(iota, t.data(), t.size() * 4, cudaMemcpyHostToDevice);
-    s.dev = (uint8_t*) dev, s.host = (uint8_t*) host, s.iota = (int32_t*) iota, s.ev = ev, s.rows = rows;
-    return true;
-}
-
-void MuseGlimmerModel::embed_stage(EmbedStage& s, const int32_t* tokens, int n, cudaStream_t st) const {
-    namespace np = basalt::kernels::nvfp4p;
-    const int64_t K = geo().n_embd, V = embd_.rows, half = K / 2, g4 = K / 64;
-    cudaEventSynchronize((cudaEvent_t) s.ev);
-    const uint8_t* src = embd_host_.data();
-    const uint8_t* ssc = src + np::scale_offset(V, K);
-    uint8_t* dsc = s.host + np::scale_offset(s.rows, K);
-    n = std::min(n, s.rows);
-    for (int i = 0; i < n; ++i) {
-        int64_t r = tokens[i];
-        if (r < 0 || r >= V) r = 0;
-        std::memcpy(s.host + (size_t) i * half, src + (size_t) r * half, (size_t) half);
-        const uint8_t* a = ssc + (size_t) (r / 128) * g4 * 512 + (r & 31) * 16 + ((r & 127) >> 5) * 4;
-        uint8_t* b = dsc + (size_t) (i / 128) * g4 * 512 + (i & 31) * 16 + ((i & 127) >> 5) * 4;
-        for (int64_t j = 0; j < g4; ++j) std::memcpy(b + j * 512, a + j * 512, 4);
-    }
-    cudaMemcpyAsync(s.dev, s.host, np::bytes(s.rows, K), cudaMemcpyHostToDevice, st);
-    cudaEventRecord((cudaEvent_t) s.ev, st);
-}
-
 // An 8-bit pack's matrix: its MXFP8 blocks as stored, one read; no tensor scale.
 bool MuseGlimmerModel::mx8_mat(const std::string& name, int64_t rows, int64_t K, core::LoadPlan& reads, int file, Mat& m,
                                std::string& err, bool host) {
@@ -496,18 +458,10 @@ model::Result MuseGlimmerModel::plan(const model::LoadRequest& req, core::LoadPl
         return pack_.mx8 ? mx8_mat(name, Vr, E, dst, index, m, err, host) : mat(name, Vr, E, dst, index, m, err, host);
     };
     const auto load_embd = [&] { return load_vocab("token_embd", reads, file, embd_, placement.map_embd_host); };
-    if (g.hybrid) {   // the embedding's planes in host memory: a call's rows are gathered to the card (embed_stage)
-        const TensorRef* t = pack_.find("token_embd.weight");
-        if (!t || t->type != kTypeNvfp4Planes || t->bytes != (uint64_t) basalt::kernels::nvfp4p::bytes(Vr, E)) return fail("token_embd.weight is not NVFP4_PLANES");
-        embd_host_.resize(t->bytes);
-        core::LoadItem it;
-        it.file = file;
-        it.off = t->offset;
-        it.bytes = t->bytes;
-        it.host = embd_host_.data();
-        reads.add(it);
-        embd_.w = nullptr, embd_.rows = Vr, embd_.K = E;
-        if (!(embd_.scale = small_f32("token_embd.scale", reads, file, err))) return fail(err);
+    std::vector<float> factors;
+    if (!req.lora.empty() && !read_lora(req.lora, factors, err)) return fail(err);
+    if (g.hybrid) {
+        if (!load_hybrid_embd(reads, file, err)) return fail(err);
     } else if (!defer_embd && !load_embd()) {
         return fail(err);
     }
@@ -601,6 +555,7 @@ model::Result MuseGlimmerModel::plan(const model::LoadRequest& req, core::LoadPl
             load_dev_ = device_of(card_of(l));
             w.rope = w.sh.window > 0 ? rope_swa_[(size_t) card_of(l)] : rope_full_;
             const uint64_t before = weight_bytes_;
+            if (!place_lora(l, factors, w, err)) return false;
             LayerSlab slab;
             if (pack_.mx8) {
                 if (!mx8_mat(b + "attn_qgkv", 2 * qd + 2 * kd, E, layer_reads, layer_file, w.qgkv, err) ||

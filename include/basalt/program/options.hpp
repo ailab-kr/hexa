@@ -82,6 +82,7 @@ struct CommonOptions {
     std::string expert_profile;
     int loops = model::flag_default::loops;   ///< --loops N: a looped model's runs of its middle layers a token
     std::string ffn_gguf;         ///< --ffn-gguf FILE: a GGUF the MLP's matrices are read from, for the model that takes it
+    std::string lora;             ///< --lora FILE, a fixed model adapter
     /// Where to save learned expert placement between requests and at server shutdown.
     std::string expert_profile_save;
     double expert_profile_save_min = model::flag_default::expert_profile_save_every;
