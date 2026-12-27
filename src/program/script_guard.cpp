@@ -1,6 +1,7 @@
 // src/program/script_guard.cpp - Unicode script classification and leakage guard for --serve.
 #include "basalt/program/script_guard.hpp"
 
+#include <cstring>
 #include <limits>
 
 #include "basalt/program/grammar/grammar.hpp"
@@ -37,119 +38,147 @@ constexpr ScriptRange kScriptRanges[] = {
     {0x0E00u, 0x0E7Fu, kScriptThai},        // Thai
     {0x1100u, 0x11FFu, kScriptHangul},      // Hangul Jamo
     {0x3130u, 0x318Fu, kScriptHangul},      // Hangul Compatibility Jamo
+    {0xA960u, 0xA97Fu, kScriptHangul},      // Hangul Jamo Extended-A
     {0xAC00u, 0xD7AFu, kScriptHangul},      // Hangul Syllables
+    {0xD7B0u, 0xD7FFu, kScriptHangul},      // Hangul Jamo Extended-B
     {0x3040u, 0x30FFu, kScriptKana},        // Hiragana + Katakana
+    {0x31F0u, 0x31FFu, kScriptKana},        // Katakana Phonetic Extensions
     {0xFF65u, 0xFF9Fu, kScriptKana},        // Halfwidth Katakana
     {0x3000u, 0x303Fu, kScriptCJK},         // CJK Symbols and Punctuation
+    {0x3100u, 0x312Fu, kScriptCJK},         // Bopomofo
+    {0x3190u, 0x31EFu, kScriptCJK},         // Kanbun + Bopomofo Extended + CJK Strokes
     {0x3400u, 0x4DBFu, kScriptCJK},         // CJK Extension A
     {0x4E00u, 0x9FFFu, kScriptCJK},         // CJK Unified Ideographs
     {0xF900u, 0xFAFFu, kScriptCJK},         // CJK Compatibility Ideographs
     {0xFF01u, 0xFF60u, kScriptCJK},         // Fullwidth ASCII / Punctuation
+    {0xFF61u, 0xFF64u, kScriptCJK},         // Halfwidth CJK Punctuation
     {0x20000u, 0x2EBEFu, kScriptCJK},       // CJK Extensions B-F
-};
-
-uint16_t script_of(uint32_t cp) {
-    for (const ScriptRange& r : kScriptRanges) {
-        if (cp >= r.lo && cp <= r.hi) return r.mask;
-    }
-    return 0;
-}
-
-int utf8_width(uint8_t lead) {
-    return lead < 0x80 ? 1 : lead < 0xC2 ? 0 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : lead <= 0xF4 ? 4 : 0;
-}
-
-bool continuation(uint8_t b) { return (b & 0xC0u) == 0x80u; }
-
-bool fragment(std::string_view bytes) {
-    if (continuation((uint8_t) bytes.front())) return true;
-    size_t i = bytes.size() - 1;
-    while (i > 0 && continuation((uint8_t) bytes[i])) --i;
-    return (size_t) utf8_width((uint8_t) bytes[i]) > bytes.size() - i;
-}
-
-// A prompt may begin or end partway through a character. Never carry a prefix across a turn boundary.
-struct PromptDecoder {
-    uint32_t cp = 0;
-    uint32_t minimum = 0;
-    int remaining = 0;
-
-    uint16_t scan(std::string_view bytes) {
-        uint16_t mask = 0;
-        for (unsigned char b : bytes) {
-            if (continuation(b)) {
-                if (remaining == 0) continue;
-                cp = (cp << 6) | (b & 0x3Fu);
-                if (--remaining == 0 && cp >= minimum) mask |= script_of(cp);
-            } else {
-                const int width = utf8_width(b);
-                if (b < 0x80u) mask |= script_of(b);
-                remaining = width > 1 ? width - 1 : 0;
-                cp = b & (0x7Fu >> width);
-                minimum = width == 2 ? 0x80u : width == 3 ? 0x800u : 0x10000u;
-            }
-        }
-        return mask;
-    }
 };
 
 constexpr float kAutoPenalty = -10.0f;
 constexpr float kProsePenalty = -5.0f;
 
-void mark_token(std::string_view b, uint8_t& mark) {
-    if (b.find("```") != b.npos) mark |= ScriptVocab::kMarkFence;
-    else if (b.find('`') != b.npos) mark |= ScriptVocab::kMarkTick;
+inline bool is_utf8_cont(uint8_t b) { return (b & 0xC0u) == 0x80u; }
+
+inline int utf8_lead_len(uint8_t lead) {
+    if (lead < 0x80u) return 1;
+    if (lead >= 0xC2u && lead <= 0xDFu) return 2;
+    if (lead >= 0xE0u && lead <= 0xEFu) return 3;
+    if (lead >= 0xF0u && lead <= 0xF4u) return 4;
+    return 0;
+}
+
+// RFC 3629 second-byte validity for 3- and 4-byte UTF-8 sequences.
+inline bool valid_utf8_second(uint8_t lead, uint8_t b1) {
+    if (!is_utf8_cont(b1)) return false;
+    if (lead == 0xE0u) return b1 >= 0xA0u;
+    if (lead == 0xEDu) return b1 <= 0x9Fu;
+    if (lead == 0xF0u) return b1 >= 0x90u;
+    if (lead == 0xF4u) return b1 <= 0x8Fu;
+    return true;
+}
+
+// A split prefix is decisive only if every possible completion lies in one script range.
+uint16_t classify_codepoint(uint32_t prefix, int missing = 0) {
+    const int shift = 6 * missing;
+    const uint32_t lo = prefix << shift;
+    const uint32_t hi = lo | ((1u << shift) - 1u);
+    for (const ScriptRange& r : kScriptRanges) {
+        if (lo >= r.lo && hi <= r.hi) return r.mask;
+    }
+    return 0;
+}
+
+uint8_t extract_trailing_incomplete_utf8(std::string_view text, uint8_t out[4]) {
+    if (text.empty()) return 0;
+    const size_t n = text.size();
+    const uint8_t last = (uint8_t) text[n - 1];
+    if (last < 0x80u) return 0;
+    // Walk back at most 3 bytes to locate the lead byte of a trailing sequence.
+    size_t pos = n - 1;
+    size_t steps = 0;
+    while (pos > 0 && is_utf8_cont((uint8_t) text[pos]) && steps < 3) {
+        --pos;
+        ++steps;
+    }
+    const uint8_t lead = (uint8_t) text[pos];
+    const int need = utf8_lead_len(lead);
+    const size_t have = n - pos;
+    if (need <= 1 || have >= (size_t) need) return 0;
+    if (have >= 2 && !valid_utf8_second(lead, (uint8_t) text[pos + 1])) return 0;
+    for (size_t k = 2; k < have; ++k) {
+        if (!is_utf8_cont((uint8_t) text[pos + k])) return 0;
+    }
+    for (size_t k = 0; k < have; ++k) out[k] = (uint8_t) text[pos + k];
+    return (uint8_t) have;
+}
+
+// Checks whether `cont` starts by validly continuing `pending[0..pending_len)`.
+bool continues_pending_utf8(const uint8_t* pending, uint8_t pending_len, std::string_view cont) {
+    if (pending_len == 0) return true;
+    if (cont.empty()) return false;
+    const uint8_t lead = pending[0];
+    const int need = utf8_lead_len(lead);
+    if (need <= 1 || pending_len >= (uint8_t) need) return false;
+    const int rem = need - (int) pending_len;
+    const size_t check = std::min<size_t>((size_t) rem, cont.size());
+    for (size_t k = 0; k < check; ++k) {
+        const uint8_t b = (uint8_t) cont[k];
+        if (pending_len + (uint8_t) k == 1u) {
+            if (!valid_utf8_second(lead, b)) return false;
+        } else if (!is_utf8_cont(b)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void mark_token(const std::string& b, uint8_t& mark, uint8_t& uflag) {
+    if (b.find("```") != std::string::npos) mark |= ScriptVocab::kMarkFence;
+    else if (b.find('`') != std::string::npos) mark |= ScriptVocab::kMarkTick;
+    if (!b.empty()) {
+        if (is_utf8_cont((uint8_t) b[0])) uflag |= ScriptVocab::kUtf8StartsCont;
+        uint8_t tmp[4]{};
+        if (extract_trailing_incomplete_utf8(b, tmp) > 0) uflag |= ScriptVocab::kUtf8EndsIncomplete;
+    }
 }
 
 }  // namespace
 
 uint16_t classify_utf8_scripts(std::string_view text) {
     uint16_t mask = 0;
-    for (size_t i = 0; i < text.size();) {
-        const size_t start = i;
-        const uint8_t lead = (uint8_t) text[start];
-        const uint32_t cp = json::next_cp(text, i);
-        // Incomplete UTF-8 3-byte lead byte split across BPE tokens: 0xE4..0xE9 is strictly U+4000..U+9FFF (CJK).
-        // Avoid guessing 0xEA..0xED since that range also covers Yi (U+A000..U+A4CF) unless second byte >= 0xB0.
-        if (lead >= 0xE4u && lead <= 0xE9u && (i - start) < 3) {
-            mask |= kScriptCJK;
+    const size_t n = text.size();
+    for (size_t i = 0; i < n;) {
+        const uint8_t lead = (uint8_t) text[i];
+        if (lead < 0x80u) {
+            mask |= classify_codepoint(lead);
+            ++i;
             continue;
         }
-        if (lead == 0xEAu && (i - start) < 3 && (start + 1) < text.size() && (uint8_t) text[start + 1] >= 0xB0u) {
-            mask |= kScriptHangul;
+        const int need = utf8_lead_len(lead);
+        if (need <= 1) {
+            ++i;
             continue;
         }
-        if (lead >= 0xEBu && lead <= 0xECu && (i - start) < 3) {
-            mask |= kScriptHangul;
-            continue;
+        int have = 1;
+        while (have < need && (i + (size_t) have) < n) {
+            const uint8_t b = (uint8_t) text[i + (size_t) have];
+            if (have == 1 ? !valid_utf8_second(lead, b) : !is_utf8_cont(b)) break;
+            ++have;
         }
-        mask |= script_of(cp);
+        if (have == need || i + (size_t) have == n) {
+            uint32_t cp = (need == 2) ? (lead & 0x1Fu) : (need == 3) ? (lead & 0x0Fu) : (lead & 0x07u);
+            for (int k = 1; k < have; ++k) cp = (cp << 6) | ((uint8_t) text[i + (size_t) k] & 0x3Fu);
+            mask |= classify_codepoint(cp, need - have);
+        }
+        i += (size_t) have;
     }
     return mask;
 }
 
-void ScriptVocab::reset(size_t size) {
-    scripts_.assign(size, 0);
-    marks_.assign(size, 0);
-    prompt_codes_.assign(size, 0);
-    fragments_.clear();
-    bias_cache_.clear();
-}
-
-void ScriptVocab::add_token(size_t id, std::string_view bytes) {
-    if (bytes.empty()) return;
-    scripts_[id] = classify_utf8_scripts(bytes);
-    mark_token(bytes, marks_[id]);
-    if (fragment(bytes)) {
-        prompt_codes_[id] = kFragment | (uint32_t) fragments_.size();
-        fragments_.emplace_back(bytes);
-    } else {
-        prompt_codes_[id] = scripts_[id];
-    }
-    if (bytes.find_first_of("<>`") != bytes.npos) {
-        scripts_[id] |= kMarkup;
-        return;
-    }
+uint16_t ScriptVocab::prose_tags(std::string_view bytes) {
+    if (bytes.find_first_of("<>`") != bytes.npos) return kMarkup;
+    uint16_t tags = 0;
     // Keep acronyms and isolated ASCII letters available. Accented Latin
     // letters can themselves form a word piece.
     int lower = 0;
@@ -157,52 +186,159 @@ void ScriptVocab::add_token(size_t id, std::string_view bytes) {
         const size_t at = i;
         const uint32_t cp = json::next_cp(bytes, i);
         // Part of a character has no code point of its own: E3 85, the start of a Hangul letter, would read as U+00C5.
-        if (const int width = utf8_width((uint8_t) bytes[at]); width == 0 || i - at < (size_t) width) {
+        if (const int width = utf8_lead_len((uint8_t) bytes[at]); width == 0 || i - at < (size_t) width) {
             lower = 0;
             continue;
         }
         if ((cp >= 0xc0u && cp <= 0x24fu && cp != 0xd7u && cp != 0xf7u) ||
-            (cp >= 0x1e00u && cp <= 0x1effu)) scripts_[id] |= kLatinChar | kLatinWord;
-        if ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z')) scripts_[id] |= kLatinChar;
+            (cp >= 0x1e00u && cp <= 0x1effu)) tags |= kLatinChar | kLatinWord;
+        if ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z')) tags |= kLatinChar;
         lower = cp >= 'a' && cp <= 'z' ? lower + 1 : 0;
-        if (lower >= 2) scripts_[id] |= kLatinWord;
+        if (lower >= 2) tags |= kLatinWord;
     }
+    return tags;
 }
 
-void ScriptVocab::omit_end(int32_t id) {
-    if (id < 0 || (size_t) id >= scripts_.size()) return;
-    scripts_[(size_t) id] = 0;
-    prompt_codes_[(size_t) id] = 0;
+float ScriptVocab::penalty(uint16_t hit, bool hard_ban) {
+    if (hard_ban) return -std::numeric_limits<float>::infinity();
+    return hit == kLatinWord ? kProsePenalty : kAutoPenalty;
 }
 
 void ScriptVocab::build(const std::vector<std::string>& token_bytes, const std::vector<int32_t>& end_ids,
                         int32_t think_close) {
-    reset(token_bytes.size());
     think_close_ = think_close;
-    for (size_t i = 0; i < token_bytes.size(); ++i) add_token(i, token_bytes[i]);
-    for (int32_t e : end_ids) omit_end(e);
+    bias_cache_.clear();
+    const size_t n = token_bytes.size();
+    scripts_.assign(n, 0);
+    marks_.assign(n, 0);
+    utf8_flags_.assign(n, 0);
+    std::vector<uint8_t> is_end(n, 0);
+    for (int32_t e : end_ids) {
+        if (e >= 0 && (size_t) e < n) is_end[(size_t) e] = 1;
+    }
+    size_t total_bytes = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (!is_end[i]) total_bytes += token_bytes[i].size();
+    }
+    byte_pool_.clear();
+    byte_pool_.reserve(total_bytes);
+    byte_offsets_.resize(n + 1);
+    for (size_t i = 0; i < n; ++i) {
+        byte_offsets_[i] = (uint32_t) byte_pool_.size();
+        if (is_end[i]) continue;
+        const std::string& b = token_bytes[i];
+        if (!b.empty()) {
+            scripts_[i] = classify_utf8_scripts(b) | prose_tags(b);
+            byte_pool_.append(b);
+        }
+        mark_token(b, marks_[i], utf8_flags_[i]);
+    }
+    byte_offsets_[n] = (uint32_t) byte_pool_.size();
 }
 
 void ScriptVocab::build(const grammar::Vocab& vocab, int32_t think_close) {
-    reset(vocab.size());
     think_close_ = think_close;
-    for (size_t i = 0; i < vocab.size(); ++i) add_token(i, vocab.bytes((int32_t) i));
-    for (int32_t e : vocab.end_ids()) omit_end(e);
+    bias_cache_.clear();
+    const size_t n = vocab.size();
+    scripts_.assign(n, 0);
+    marks_.assign(n, 0);
+    utf8_flags_.assign(n, 0);
+    std::vector<uint8_t> is_end(n, 0);
+    for (int32_t e : vocab.end_ids()) {
+        if (e >= 0 && (size_t) e < n) is_end[(size_t) e] = 1;
+    }
+    size_t total_bytes = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (!is_end[i]) total_bytes += vocab.bytes((int32_t) i).size();
+    }
+    byte_pool_.clear();
+    byte_pool_.reserve(total_bytes);
+    byte_offsets_.resize(n + 1);
+    for (size_t i = 0; i < n; ++i) {
+        byte_offsets_[i] = (uint32_t) byte_pool_.size();
+        if (is_end[i]) continue;
+        const std::string& b = vocab.bytes((int32_t) i);
+        if (!b.empty()) {
+            scripts_[i] = classify_utf8_scripts(b) | prose_tags(b);
+            byte_pool_.append(b);
+        }
+        mark_token(b, marks_[i], utf8_flags_[i]);
+    }
+    byte_offsets_[n] = (uint32_t) byte_pool_.size();
+}
+
+void ScriptVocab::eval_pending_token(const uint8_t* pending, uint8_t pending_len, int32_t id, uint16_t& script_out,
+                                     bool& broken_utf8) const {
+    const std::string_view tb = token_bytes(id);
+    if (pending_len == 0) {
+        script_out = token_script(id);
+        broken_utf8 = false;
+        return;
+    }
+    broken_utf8 = !continues_pending_utf8(pending, pending_len, tb);
+    if (tb.empty()) {
+        script_out = 0;
+        return;
+    }
+    if (tb.size() <= 60) {
+        char buf[64];
+        std::memcpy(buf, pending, pending_len);
+        std::memcpy(buf + pending_len, tb.data(), tb.size());
+        script_out = classify_utf8_scripts(std::string_view(buf, (size_t) pending_len + tb.size()));
+    } else {
+        std::string tmp;
+        tmp.reserve((size_t) pending_len + tb.size());
+        tmp.append((const char*) pending, pending_len);
+        tmp.append(tb.data(), tb.size());
+        script_out = classify_utf8_scripts(tmp);
+    }
+}
+
+void ScriptVocab::advance_pending_utf8(uint8_t pending[4], uint8_t& pending_len, int32_t id) const {
+    const std::string_view tb = token_bytes(id);
+    if (tb.empty()) {
+        pending_len = 0;
+        return;
+    }
+    if (pending_len == 0) {
+        pending_len = extract_trailing_incomplete_utf8(tb, pending);
+        return;
+    }
+    if (tb.size() <= 60) {
+        char buf[64];
+        std::memcpy(buf, pending, pending_len);
+        std::memcpy(buf + pending_len, tb.data(), tb.size());
+        pending_len = extract_trailing_incomplete_utf8(std::string_view(buf, (size_t) pending_len + tb.size()), pending);
+    } else {
+        std::string tmp;
+        tmp.reserve((size_t) pending_len + tb.size());
+        tmp.append((const char*) pending, pending_len);
+        tmp.append(tb.data(), tb.size());
+        pending_len = extract_trailing_incomplete_utf8(tmp, pending);
+    }
 }
 
 uint16_t ScriptVocab::prompt_scripts(const int64_t* ids, size_t n) const {
-    if (ids == nullptr || prompt_codes_.empty()) return 0;
+    if (ids == nullptr || scripts_.empty()) return 0;
     uint16_t mask = 0;
-    PromptDecoder decoder;
+    uint8_t pending[4]{};
+    uint8_t len = 0;
     for (size_t i = 0; i < n; ++i) {
-        const auto id = (uint64_t) ids[i];
-        const uint32_t code = id < prompt_codes_.size() ? prompt_codes_[(size_t) id] : 0;
-        if (code & kFragment) {
-            mask |= decoder.scan(fragments_[code & ~kFragment]);
-        } else {
-            decoder.remaining = 0;
-            mask |= (uint16_t) code;
+        if (ids[i] < 0 || (size_t) ids[i] >= scripts_.size()) {
+            len = 0;
+            continue;
         }
+        const int32_t id = (int32_t) ids[i];
+        if (len == 0) {
+            mask |= token_script(id);
+            if ((utf8_flags_[(size_t) id] & kUtf8EndsIncomplete) == 0) continue;
+        } else {
+            uint16_t bits = 0;
+            bool broken = false;
+            eval_pending_token(pending, len, id, bits, broken);
+            mask |= bits;
+        }
+        advance_pending_utf8(pending, len, id);
     }
     return mask;
 }
@@ -214,10 +350,8 @@ std::shared_ptr<const std::vector<float>> ScriptVocab::bias(uint16_t banned_mask
     if (it != bias_cache_.end()) return it->second;
     if (bias_cache_.size() >= kMaxCachedBiases) bias_cache_.clear();
     auto dst = std::make_shared<std::vector<float>>(scripts_.size(), 0.0f);
-    const float val = hard_ban ? -std::numeric_limits<float>::infinity() : kAutoPenalty;
     for (size_t i = 0; i < scripts_.size(); ++i) {
-        const uint16_t hit = scripts_[i] & banned_mask;
-        if (hit) (*dst)[i] = !hard_ban && hit == kLatinWord ? kProsePenalty : val;
+        if (const uint16_t hit = scripts_[i] & banned_mask) (*dst)[i] = penalty(hit, hard_ban);
     }
     bias_cache_.emplace(key, dst);
     return dst;
@@ -230,6 +364,44 @@ void ScriptVocab::combined_bias(const std::vector<float>& req_bias, uint16_t ban
     if (out.size() < sb->size()) out.resize(sb->size(), 0.0f);
     for (size_t i = 0; i < sb->size(); ++i) {
         if ((*sb)[i] != 0.0f) out[i] += (*sb)[i];
+    }
+}
+
+void ScriptVocab::pending_utf8_bias(const uint8_t* pending, uint8_t pending_len, const std::vector<float>& req_bias,
+                                    uint16_t banned_mask, bool hard_ban, std::vector<float>& out) const {
+    if (pending_len == 0) {
+        combined_bias(req_bias, banned_mask, hard_ban, out);
+        return;
+    }
+    const size_t n = scripts_.size();
+    out = req_bias;
+    if (out.size() < n) out.resize(n, 0.0f);
+    size_t allowed_count = 0;
+    for (size_t i = 0; i < n; ++i) {
+        uint16_t hit = 0;
+        bool forbid = false;
+        if ((utf8_flags_[i] & kUtf8StartsCont) == 0) {
+            // Non-continuation tokens always break a pending UTF-8 lead sequence; under soft penalty,
+            // classify_utf8_scripts(pending + tb) skips the incomplete prefix and matches scripts_[i].
+            hit = scripts_[i] & banned_mask;
+            forbid = hard_ban || hit != 0;
+        } else {
+            uint16_t comb_script = 0;
+            bool broken = false;
+            eval_pending_token(pending, pending_len, (int32_t) i, comb_script, broken);
+            hit = (comb_script | (scripts_[i] & kTags)) & banned_mask;
+            forbid = hit != 0 || (hard_ban && broken);
+        }
+        if (forbid) out[i] += penalty(hit, hard_ban);
+        if (out[i] > -std::numeric_limits<float>::infinity()) ++allowed_count;
+    }
+    if (hard_ban && allowed_count == 0) {
+        // Start a fresh sequence if none can continue this prefix. A continuation may look
+        // harmless by itself but complete a banned character with the pending bytes.
+        for (size_t i = 0; i < n; ++i) {
+            if ((utf8_flags_[i] & kUtf8StartsCont) == 0 && (scripts_[i] & banned_mask) == 0)
+                out[i] = i < req_bias.size() ? req_bias[i] : 0.0f;
+        }
     }
 }
 
@@ -287,6 +459,8 @@ void ScriptGuard::begin(CommonOptions::ScriptFilter mode, const ScriptVocab* sv,
     inline_open = false;
     banned_mask = 0;
     emitted_pos = 0;
+    utf8_len = 0;
+    std::memset(utf8_buf, 0, sizeof(utf8_buf));
     last_hit_pos.fill(-1);
     if (mode == CommonOptions::ScriptFilter::off || sv == nullptr || sv->empty()) return;
     if (mode == CommonOptions::ScriptFilter::ban_cjk) {

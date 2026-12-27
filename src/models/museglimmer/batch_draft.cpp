@@ -1,18 +1,26 @@
 // src/models/museglimmer/batch_draft.cpp - the DFlash 2 drafter for several sessions at once: their blocks side by side in
 // passes of as many blocks as the shared scratch's rows hold (the slots of a batch round), each block reading its own
 // session's rings. A block's rows come out as they would alone (every product and the attention are row-independent,
-// the attention's split set by the rings' cells alone), so its drafts are its solo drafts; a pass of one block is
-// draft_begin, which walks the block's best-first tree for a solo window (tree_window); a lone session's replays from a
-// CUDA graph (draft_solo).
+// the attention's split set by the rings' cells alone), so its drafts are those of the same block alone; a batch's blocks
+// have the rows its asks need. A pass of one block is draft_begin, which walks the block's best-first tree for a solo
+// window (tree_window); a lone session's replays from a CUDA graph (draft_solo).
 #include "models/museglimmer/drafter.hpp"
 #include "models/museglimmer/session_internal.hpp"
 
 namespace basalt::models::museglimmer {
 
-// A pass of S blocks (R embedded rows in the scratch's x, their positions `bpos`) through the drafter's layers.
-void Session::draft_layers(const int32_t* bpos, const spec::dflash2::Seg* seg, int S, const int* r0, int R, cudaStream_t s) {
+// A pass of S blocks (tokens `tok`, positions `bpos`, R rows in all) through the embedding and the drafter's layers into the
+// scratch's x.
+void Session::draft_layers(const int32_t* tok, const int32_t* bpos, const spec::dflash2::Seg* seg, int S, const int* r0, int R,
+                           cudaStream_t s) {
     const DraftWeights& w = m_.drafter();
     const DraftScratch& d = sh_->draft;
+    if (m_.host_embd()) {   // [hybrid] the pass's rows were staged from host memory
+        const Mat& em = m_.embedding();
+        embed_rows(sh_->es_draft.dev, em.scale, sh_->es_draft.rows, sh_->es_draft.iota, R, g_.n_embd, g_.rms_eps, d.x, s, false);
+    } else {
+        embed_tokens(m_, tok, R, d.x, s, false);
+    }
     spec::dflash2::Scratch<float> sc;
     sc.x = d.x, sc.xn = d.xn, sc.dyn = d.dyn, sc.bq = d.bq, sc.bk = d.bk, sc.bv = d.bv, sc.bqo = d.bqo;
     sc.battn = d.battn, sc.tmp = d.tmp, sc.bpos = bpos;
@@ -28,8 +36,8 @@ void Session::draft_head(const void* packed, int rows, cudaStream_t s) {
     product(sh, hm, sh.hraw, hm.rows, rows, packed, s);
     // the head's plain rows score the candidates, as the release's drafter was trained (its candidate logits are
     // the head's output before the model's multiplier and softcap; those leave the model's argmax as it is, but
-    // the selector's walk weighs the logprobs' spread: the plain rows accept about a third more drafts); the
-    // logprobs read them in place, their first n_vocab of each row
+    // the selector's walk weighs the logprobs' spread: more drafts from the plain rows are kept); the logprobs
+    // read them in place, their first n_vocab of each row
     wg::Call cs;
     cs.fmt = wg::Format::Bf16;
     cs.K = g_.n_embd;
@@ -63,8 +71,7 @@ void Session::draft_solo(int32_t anchor, int64_t pos, int B) {
         const int r0[2] = {0, B};
         {
             bk::PdlScope pdl(true, true);
-            embed_tokens(m_, tok, B, d.x, stream_, false);
-            draft_layers(bpos, &seg, 1, r0, B, stream_);
+            draft_layers(tok, bpos, &seg, 1, r0, B, stream_);
             wg::norm_pack(d.x + g_.n_embd, w.norm, w.g.eps, g_.n_embd, B - 1, d.act, nullptr, stream_);
             draft_head(d.act, B - 1, stream_);
         }
@@ -91,19 +98,24 @@ model::Result Session::draft_blocks(Session* const* ss, const int32_t* anchors, 
     if (!m_.has_drafter()) return {model::Status::NotImplemented, "museglimmer: the pack has no drafter"};
     const DraftWeights& w = m_.drafter();
     const DraftGeometry& dg = w.g;
-    const int B = dg.block, E = g_.n_embd;
+    const int E = g_.n_embd;
     const int64_t V = g_.n_vocab;
-    const bool tree = count == 1 && !m_.cut().split();
+    const bool tree = count == 1;
+    // A batch's blocks have the rows its longest ask needs, an even number: eight slots that verify 4 drafts each take one pass
+    // of 48 rows, not two of 64. The drafter keeps nearly all of its accepted length at a shorter block than it was trained on
+    // (DFlash, arXiv 2602.06036, table 8); the drafts change, never the output.
+    constexpr int kBlockStep = 2;
+    const int ask = count == 1 ? dg.block - 1 : *std::max_element(n, n + count);
+    const int B = std::min(dg.block, (std::max(ask, 1) + kBlockStep) / kBlockStep * kBlockStep);
     struct Block {
         int slot, drafts, row;
     };
     std::vector<Block> act;
     int total = 0;
+    for (int i = 0; i < count; ++i) ss[i]->ds_->clear_offer();
     for (int i = 0; i < count; ++i) {
         Session& x = *ss[i];
         DraftState& ds = *x.ds_;
-        ds.pending = 0;
-        ds.tree_ready = false;
         if (n[i] < 1 || pos[i] < 1 || pos[i] - 1 < ds.from || pos[i] > ds.end || m_.context() - pos[i] < B) continue;
         if (model::Result b = x.kv_back(std::min<int64_t>(pos[i] + B, m_.context())); !b.ok()) {
             if (b.status == model::Status::Refused) continue;
@@ -113,6 +125,7 @@ model::Result Session::draft_blocks(Session* const* ss, const int32_t* anchors, 
         int drafts = (int) std::min<int64_t>({B - 1, x.max_window() - 1, m_.context() - pos[i] - 1});
         if (count > 1) drafts = std::min(drafts, n[i]);
         act.push_back({i, drafts, total});
+        note_written(ds, pos[i] + B);   // the block's own keys go into the ring
         total += tree ? B - 1 : drafts;
     }
     if (act.empty()) return {};
@@ -157,14 +170,8 @@ model::Result Session::draft_blocks(Session* const* ss, const int32_t* anchors, 
         const int Rh = limit - base;
         {
             bk::PdlScope pdl(true, true);
-            if (m_.host_embd()) {
-                const Mat& em = m_.embedding();
-                m_.embed_stage(sh_->es_draft, emb_tok_.data(), R, s);
-                embed_rows(sh_->es_draft.dev, em.scale, sh_->es_draft.rows, sh_->es_draft.iota, R, E, g_.rms_eps, d.x, s, false);
-            } else {
-                embed_tokens(m_, d.tok, R, d.x, s, false);
-            }
-            draft_layers(d.bpos, seg, S, r0, R, s);
+            if (m_.host_embd()) m_.embed_stage(sh_->es_draft, emb_tok_.data(), R, s);
+            draft_layers(d.tok, d.bpos, seg, S, r0, R, s);
             // the drafts' rows: normed, the model's head (its logits as the model draws from them), the selector's projection
             const float* rows = d.x + E;
             if (S > 1) {
@@ -183,7 +190,7 @@ model::Result Session::draft_blocks(Session* const* ss, const int32_t* anchors, 
         for (size_t a = combine ? 0 : a0; a < end; ++a) {
             const Block& b = act[a];
             DraftState& ds = *ss[b.slot]->ds_;
-            if (tree) {   // draft_end offers the tree's nodes directly. Only a batch or a split needs the separate path.
+            if (tree) {   // draft_end offers the tree's nodes directly. Only a batch needs the separate path.
                 draft_tree(ds, d.tok, ds.anchor, B, s);
                 continue;
             }
@@ -198,16 +205,16 @@ model::Result Session::draft_blocks(Session* const* ss, const int32_t* anchors, 
         }
     }
     if (tree) cudaMemcpyAsync(first.ds_->tree_h, first.ds_->tree, sizeof(bk::DraftTree), cudaMemcpyDeviceToHost, s);
-    for (const Block& b : act) {
-        DraftState& ds = *ss[b.slot]->ds_;
-        ds.pending = b.drafts;
-        ds.tree_ready = tree;
-    }
     cudaEventRecord(sh.draft_done, s);
     // each session's draft_end syncs its own stream: it waits for the passes
     for (size_t a = 1; a < act.size(); ++a) cudaStreamWaitEvent(ss[act[a].slot]->stream_, sh.draft_done, 0);
     std::string err;
     if (!check(err)) return {model::Status::Error, "museglimmer: the drafter: " + err};
+    for (const Block& b : act) {
+        DraftState& ds = *ss[b.slot]->ds_;
+        ds.pending = b.drafts;
+        ds.tree_ready = tree;
+    }
     return {};
 }
 

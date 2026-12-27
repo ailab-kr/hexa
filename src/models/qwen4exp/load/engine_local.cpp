@@ -17,16 +17,6 @@ void drive_pool(void* user, const float* x_f, const int32_t* ids, const float* w
     basalt::core::expert_pool_dispatch(&t->d, x_f, ids, weights, n_embd, k, out);
     t->cpu_ms += std::chrono::duration<double, std::milli>(Clock::now() - a).count();
     ++t->calls;
-    // the routing trace, one record per layer: int32 layer, int32 k, k int32 ids, k float weights
-    if (t->routing != nullptr) {
-        // the dispatch advanced `d.layers` past this layer, so this layer is one below it
-        const int32_t layer_idx = (int32_t) (t->d.layers - 1);
-        if (layer_idx < 0 || layer_idx >= 48) {
-            basalt::log::warn("basalt generate", "the routing trace saw layer %d, outside 0..47", layer_idx);
-            return;
-        }
-        t->trace.write(t->routing, layer_idx, 1, k, ids, weights);
-    }
 }
 
 /// The pool for a verify window.
@@ -38,8 +28,6 @@ void drive_pool_multi(void* user, const float* x_f, const int32_t* ids, int64_t 
     basalt::core::expert_pool_dispatch_multi(t->d, x_f, ids, n_tok, k, out);
     t->cpu_ms += std::chrono::duration<double, std::milli>(Clock::now() - a).count();
     ++t->calls;
-    if (t->routing != nullptr && layer >= 0 && layer < 48)
-        t->trace.write(t->routing, (int32_t) layer, n_tok, k, ids, nullptr);
 }
 
 void drive_pool_split(void* user, const float* x_f, const int32_t* ids, int64_t n_tok, int64_t k, float* out,

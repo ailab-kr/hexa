@@ -42,7 +42,7 @@ inline constexpr uint16_t kAllGuardedScripts =
 /// Request-level auto+script overrides. Only explicitly selected scripts are unlocked.
 bool parse_script_filter(std::string_view value, CommonOptions::ScriptFilter& mode, uint16_t& extra);
 
-/// Returns the ScriptMask bits present in UTF-8 `text`.
+/// Returns the ScriptMask bits present in UTF-8 `text` (including unambiguous split multi-byte prefixes).
 uint16_t classify_utf8_scripts(std::string_view text);
 
 /// Per-vocabulary script bitmask + bounded, thread-safe bias vector cache (shared across slots).
@@ -59,13 +59,35 @@ public:
     /// mode keeps its code-span state from these, so Latin inside code is not penalised.
     enum TokenMark : uint8_t { kMarkFence = 1u << 0, kMarkTick = 1u << 1 };
 
+    /// Bit 0: starts with a UTF-8 continuation byte (0x80..0xBF); bit 1: ends with an incomplete UTF-8 prefix.
+    enum Utf8Flag : uint8_t { kUtf8StartsCont = 1u << 0, kUtf8EndsIncomplete = 1u << 1 };
+
     uint8_t token_marks(int32_t id) const {
         return (id >= 0 && (size_t) id < marks_.size()) ? marks_[(size_t) id] : 0;
     }
 
     uint16_t token_script(int32_t id) const { return token_bits(id) & ~kTags; }
 
-    /// Scripts of the prompt, including characters split across token boundaries.
+    uint8_t utf8_flags(int32_t id) const {
+        return (id >= 0 && (size_t) id < utf8_flags_.size()) ? utf8_flags_[(size_t) id] : 0;
+    }
+
+    std::string_view token_bytes(int32_t id) const {
+        if (id < 0 || (size_t) id + 1 >= byte_offsets_.size()) return {};
+        const uint32_t lo = byte_offsets_[(size_t) id];
+        const uint32_t hi = byte_offsets_[(size_t) id + 1];
+        return std::string_view(byte_pool_.data() + lo, hi - lo);
+    }
+
+    /// Evaluates `pending[0..pending_len) + token_bytes(id)`: writes script mask bits of the combined bytes to
+    /// `script_out` and sets `broken_utf8` if `id` fails to validly continue the pending UTF-8 lead sequence.
+    void eval_pending_token(const uint8_t* pending, uint8_t pending_len, int32_t id, uint16_t& script_out,
+                            bool& broken_utf8) const;
+
+    /// Advances the trailing incomplete UTF-8 buffer `pending[0..pending_len)` across `token_bytes(id)`.
+    void advance_pending_utf8(uint8_t pending[4], uint8_t& pending_len, int32_t id) const;
+
+    /// Bitwise OR of ScriptMask bits across `ids[0..n)`.
     uint16_t prompt_scripts(const int64_t* ids, size_t n) const;
 
     /// Cached bias vector. Hard bans use -inf, soft script hits -10, Latin prose hits -5, other tokens 0.
@@ -74,6 +96,11 @@ public:
     /// Combines `req_bias` (if non-empty) with `bias(banned_mask, hard_ban)` into `out`.
     void combined_bias(const std::vector<float>& req_bias, uint16_t banned_mask, bool hard_ban,
                        std::vector<float>& out) const;
+
+    /// Continuation-aware bias vector for resampling a token while `pending[0..pending_len)` holds an incomplete
+    /// UTF-8 lead prefix. Bans continuations that complete/narrow to `banned_mask` or break UTF-8.
+    void pending_utf8_bias(const uint8_t* pending, uint8_t pending_len, const std::vector<float>& req_bias,
+                           uint16_t banned_mask, bool hard_ban, std::vector<float>& out) const;
 
 private:
     friend struct ScriptGuard;
@@ -87,17 +114,17 @@ private:
     static constexpr uint16_t kMarkup = 1u << 12;
     static constexpr uint16_t kTags = kLatinWord | kLatinChar | kMarkup;
     int32_t think_close_ = -1;
-    static constexpr size_t kMaxCachedBiases = 64;
-    void reset(size_t size);
-    void add_token(size_t id, std::string_view bytes);
-    void omit_end(int32_t id);
+    /// The kTags bits of one token's bytes.
+    static uint16_t prose_tags(std::string_view bytes);
+    /// The penalty `hit`, a token's bits under the banned mask, takes.
+    static float penalty(uint16_t hit, bool hard_ban);
 
-    std::vector<uint16_t> scripts_;  // generation keeps its original two-byte lookup
-    // Complete tokens store a script mask. Only boundary tokens need their bytes during prompt scanning.
-    static constexpr uint32_t kFragment = 1u << 31;
-    std::vector<uint32_t> prompt_codes_;
-    std::vector<std::string> fragments_;
+    static constexpr size_t kMaxCachedBiases = 64;
+    std::vector<uint16_t> scripts_;   // a token's ScriptMask bits and its kTags
     std::vector<uint8_t> marks_;
+    std::vector<uint8_t> utf8_flags_;
+    std::string byte_pool_;
+    std::vector<uint32_t> byte_offsets_;
     mutable std::mutex mu_;
     mutable std::unordered_map<uint32_t, std::shared_ptr<const std::vector<float>>> bias_cache_;
 };
@@ -116,6 +143,8 @@ struct ScriptGuard {
     bool inline_open = false;
     uint16_t banned_mask = 0;
     int emitted_pos = 0;
+    uint8_t utf8_len = 0;
+    uint8_t utf8_buf[4]{};
     std::array<int, kNumGuardedScripts> last_hit_pos{};
 
     void begin(CommonOptions::ScriptFilter mode, const ScriptVocab* sv, const int64_t* prompt, size_t n_prompt,
@@ -142,8 +171,11 @@ struct ScriptGuard {
         for (int i = first; i <= last; ++i) observe_prose(sv, out[i], sv.token_bits(out[i]));
     }
 
+    /// Call before a window's picks are checked: settle_prose starts from the state here.
+    void begin_window() { window_prose_ = prose; }
+
 private:
-    Prose window_prose_ = Prose::off;   // the prose state before the window check_window saw last
+    Prose window_prose_ = Prose::off;   // the prose state before the window under check
     uint16_t soft_mask_ = 0;            // only-ko: what is discouraged outside the Korean answer
 
     void set_prose(Prose p) {
@@ -172,6 +204,110 @@ private:
     }
 
 public:
+    /// Evaluates one proposed token `tok` against the guard. Returns true if `tok` is accepted (advancing code-span,
+    /// pending UTF-8, unlock, and emitted_pos state). Returns false when `tok` must be resampled; in soft mode
+    /// `last_hit_pos` is updated for the hit, while code-span, pending UTF-8, and emitted_pos stay at the accepted
+    /// prefix state before `tok`.
+    bool accept_token(const ScriptVocab* sv, int32_t tok) {
+        if (!on || banned_mask == 0 || sv == nullptr || sv->empty()) return true;
+        const uint16_t bits = sv->token_bits(tok);
+        observe_prose(*sv, tok, bits);
+        bool in_code = false;
+        if (latin_mode) {
+            const uint8_t mk = sv->token_marks(tok);
+            if ((mk & ScriptVocab::kMarkFence) != 0) {
+                fence_open = !fence_open;
+                in_code = true;   // the info string after ``` is code too
+            } else if ((mk & ScriptVocab::kMarkTick) != 0) {
+                inline_open = !inline_open;
+                in_code = true;
+            } else {
+                in_code = fence_open || inline_open;
+            }
+        }
+        uint16_t orig_bits = 0;
+        bool broken_pending = false;
+        if (!in_code) {
+            if (utf8_len == 0) {
+                orig_bits = (uint16_t) (bits & banned_mask);
+            } else {
+                uint16_t comb_script = 0;
+                sv->eval_pending_token(utf8_buf, utf8_len, tok, comb_script, broken_pending);
+                orig_bits = (uint16_t) ((comb_script | (bits & ScriptVocab::kTags)) & banned_mask);
+            }
+        }
+        if (orig_bits != 0 || (hard_ban && utf8_len > 0 && broken_pending)) {
+            const int hit_pos = emitted_pos;
+            if (!hard_ban && orig_bits != 0) {
+                bool unlocked_here = false;
+                for (int b = 0; b < kNumGuardedScripts; ++b) {
+                    const uint16_t bit = (uint16_t) (1u << b);
+                    if ((orig_bits & bit) == 0) continue;
+                    if (last_hit_pos[(size_t) b] >= 0 && (hit_pos - last_hit_pos[(size_t) b]) <= kUnlockWindowTokens) {
+                        banned_mask &= (uint16_t) ~bit;
+                        last_hit_pos[(size_t) b] = -1;
+                        unlocked_here = true;
+                    } else {
+                        last_hit_pos[(size_t) b] = hit_pos;
+                    }
+                }
+                if (banned_mask == 0) on = false;
+                if (unlocked_here && (orig_bits & banned_mask) == 0) {
+                    if (utf8_len > 0 || (sv->utf8_flags(tok) & ScriptVocab::kUtf8EndsIncomplete) != 0)
+                        sv->advance_pending_utf8(utf8_buf, utf8_len, tok);
+                    ++emitted_pos;
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (utf8_len > 0 || (sv->utf8_flags(tok) & ScriptVocab::kUtf8EndsIncomplete) != 0)
+            sv->advance_pending_utf8(utf8_buf, utf8_len, tok);
+        ++emitted_pos;
+        return true;
+    }
+
+    /// Advances accepted-token tracking (code-span markers, pending UTF-8 buffer, emitted_pos) after a token chosen
+    /// by a script or grammar redraw is committed.
+    void advance_token(const ScriptVocab* sv, int32_t tok) {
+        if (!on || sv == nullptr || sv->empty()) return;
+        observe_prose(*sv, tok, sv->token_bits(tok));
+        if (latin_mode) {
+            const uint8_t mk = sv->token_marks(tok);
+            if ((mk & ScriptVocab::kMarkFence) != 0) fence_open = !fence_open;
+            else if ((mk & ScriptVocab::kMarkTick) != 0) inline_open = !inline_open;
+        }
+        if (utf8_len > 0 || (sv->utf8_flags(tok) & ScriptVocab::kUtf8EndsIncomplete) != 0)
+            sv->advance_pending_utf8(utf8_buf, utf8_len, tok);
+        ++emitted_pos;
+    }
+
+    /// Builds the bias vector for redrawing the next token at the current accepted-prefix state.
+    /// Sets `bias_out` to `&req_bias`, `shared_out.get()`, or `&scratch_out`, and returns true when a script-guard
+    /// bias override is active (false when off/unlocked or inside a code span under `ban-latin`).
+    bool redraw_bias(const ScriptVocab* sv, const std::vector<float>& req_bias,
+                     std::shared_ptr<const std::vector<float>>& shared_out, std::vector<float>& scratch_out,
+                     const std::vector<float>*& bias_out) const {
+        if (!on || banned_mask == 0 || sv == nullptr || sv->empty() ||
+            (latin_mode && (fence_open || inline_open))) {
+            bias_out = &req_bias;
+            return false;
+        }
+        if (utf8_len > 0) {
+            sv->pending_utf8_bias(utf8_buf, utf8_len, req_bias, banned_mask, hard_ban, scratch_out);
+            bias_out = &scratch_out;
+            return true;
+        }
+        if (req_bias.empty()) {
+            shared_out = sv->bias(banned_mask, hard_ban);
+            bias_out = shared_out.get();
+            return true;
+        }
+        sv->combined_bias(req_bias, banned_mask, hard_ban, scratch_out);
+        bias_out = &scratch_out;
+        return true;
+    }
+
     /// Scans `out[first .. emit_a]` (stopping at `max_emit` or any id in `eos_ids`). If a banned script token is
     /// found at `miss`, in soft (`auto`) mode unlocks that script if the model's original pick already hit the same
     /// script within `kUnlockWindowTokens` (continuing to scan remaining tokens in the window); otherwise invokes
@@ -180,68 +316,29 @@ public:
     bool check_window(const ScriptVocab* sv, int32_t* out, int first, int& emit_a, int& a, int max_emit,
                       const std::vector<int64_t>& eos_ids, const std::vector<float>& req_bias,
                       ResampleFn&& resample) {
-        window_prose_ = prose;
+        begin_window();
         if (!on || banned_mask == 0 || sv == nullptr || sv->empty()) return true;
         const int limit = std::min(emit_a, max_emit - 1);
         int miss = -1;
         for (int i = first; i <= limit; ++i) {
             const int32_t tok = out[i];
-            const uint16_t bits = sv->token_bits(tok);
-            observe_prose(*sv, tok, bits);
-            bool in_code = false;
-            if (latin_mode) {
-                const uint8_t mk = sv->token_marks(tok);
-                if ((mk & ScriptVocab::kMarkFence) != 0) {
-                    fence_open = !fence_open;
-                    in_code = true;   // the info string after ``` is code too
-                } else if ((mk & ScriptVocab::kMarkTick) != 0) {
-                    inline_open = !inline_open;
-                    in_code = true;
-                } else {
-                    in_code = fence_open || inline_open;
-                }
-            }
-            const uint16_t orig_bits = in_code ? 0 : (uint16_t) (bits & banned_mask);
-            if (orig_bits != 0) {
-                const int hit_pos = emitted_pos;
-                if (!hard_ban) {
-                    bool unlocked_here = false;
-                    for (int b = 0; b < kNumGuardedScripts; ++b) {
-                        const uint16_t bit = (uint16_t) (1u << b);
-                        if ((orig_bits & bit) == 0) continue;
-                        if (last_hit_pos[(size_t) b] >= 0 && (hit_pos - last_hit_pos[(size_t) b]) <= kUnlockWindowTokens) {
-                            banned_mask &= (uint16_t) ~bit;
-                            last_hit_pos[(size_t) b] = -1;
-                            unlocked_here = true;
-                        } else {
-                            last_hit_pos[(size_t) b] = hit_pos;
-                        }
-                    }
-                    if (banned_mask == 0) on = false;
-                    if (unlocked_here && (orig_bits & banned_mask) == 0) {
-                        ++emitted_pos;
-                        continue;
-                    }
-                }
+            if (!accept_token(sv, tok)) {
                 miss = i;
                 break;
             }
-            ++emitted_pos;
             if (std::find(eos_ids.begin(), eos_ids.end(), (int64_t) tok) != eos_ids.end()) break;
         }
         if (miss < 0) return true;
 
         int32_t new_tok = out[miss];
-        if (req_bias.empty()) {
-            const auto sb = sv->bias(banned_mask, hard_ban);
-            if (!resample(miss, *sb, new_tok)) return false;
-        } else {
-            std::vector<float> comb;
-            sv->combined_bias(req_bias, banned_mask, hard_ban, comb);
-            if (!resample(miss, comb, new_tok)) return false;
+        std::shared_ptr<const std::vector<float>> sb;
+        std::vector<float> comb;
+        const std::vector<float>* bias_ptr = nullptr;
+        if (redraw_bias(sv, req_bias, sb, comb, bias_ptr)) {
+            if (!resample(miss, *bias_ptr, new_tok)) return false;
         }
         out[miss] = new_tok;
-        ++emitted_pos;
+        advance_token(sv, new_tok);
         emit_a = miss;
         a = miss;
         return true;
