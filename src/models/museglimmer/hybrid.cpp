@@ -2,6 +2,7 @@
 // and the MAGMA Q/V adapter such a pack can carry (--lora).
 #include "models/museglimmer/model.hpp"
 
+#include "basalt/core/loader.hpp"
 #include "basalt/core/on_device.hpp"
 #include "basalt/kernels/nvfp4_planes.hpp"
 #include "basalt/log.hpp"
@@ -12,6 +13,10 @@
 #include <vector>
 
 namespace basalt::models::museglimmer {
+
+namespace {
+constexpr int kTypeNvfp4Planes = 45;
+}  // namespace
 
 bool MuseGlimmerModel::embed_stage_init(EmbedStage& s, int rows) const {
     namespace np = basalt::kernels::nvfp4p;
