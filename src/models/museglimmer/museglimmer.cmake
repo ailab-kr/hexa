@@ -4,7 +4,7 @@ set_target_properties(museglimmer_stq_mxfp8 PROPERTIES CUDA_ARCHITECTURES ${BASA
 target_include_directories(museglimmer_stq_mxfp8 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(museglimmer_stq_mxfp8 PUBLIC ${_gpu_runtime_target})
 add_library(museglimmer_kernels STATIC src/models/museglimmer/kernels/attn.cu src/models/museglimmer/kernels/attn_mma.cu
-  src/models/museglimmer/kernels/attn_prompt.cu src/models/museglimmer/kernels/glue.cu
+  src/models/museglimmer/kernels/attn_prompt.cu src/models/museglimmer/kernels/glue.cu src/models/museglimmer/kernels/lora.cu
   src/models/museglimmer/kernels/stq_dense.cu src/models/museglimmer/kernels/stq_dense_ws.cu
   src/models/museglimmer/kernels/stq_prompt.cu)
 set_target_properties(museglimmer_kernels PROPERTIES CUDA_ARCHITECTURES ${BASALT_CUDA_ARCH_A})   # packed E2M1 KV decode
@@ -65,6 +65,12 @@ if(BUILD_TESTING)
   target_link_libraries(museglimmer_attn_w4a4_test PRIVATE model_museglimmer ${_gpu_runtime_target})
   basalt_gpu_test(NAME museglimmer_attn_w4a4 COMMAND museglimmer_attn_w4a4_test)
   # the prompt attention against a double reference (needs a device)
+  add_executable(museglimmer_lora_parity tests/models/museglimmer/lora_parity.cpp)
+  target_include_directories(museglimmer_lora_parity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_link_libraries(museglimmer_lora_parity PRIVATE museglimmer_kernels ${_gpu_runtime_target} warnings)
+  basalt_gpu_test(NAME museglimmer_lora_parity COMMAND museglimmer_lora_parity)
+  set_tests_properties(museglimmer_lora_parity PROPERTIES SKIP_RETURN_CODE 77)
+
   add_executable(museglimmer_attn_parity tests/models/museglimmer/attn_parity.cpp)
   target_link_libraries(museglimmer_attn_parity PRIVATE museglimmer_kernels ${_gpu_runtime_target} warnings)
   basalt_gpu_test(NAME museglimmer_attn_parity COMMAND museglimmer_attn_parity)

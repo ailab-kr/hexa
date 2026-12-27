@@ -149,6 +149,7 @@
 "  --ffn-gguf FILE      experimental: the MLP's matrices from FILE, a GGUF of the same model (K- or\n"
 "                       i-quants), and everything else from the pack, for a card the pack does not fit;\n"
 "                       one conversation, one card, not with --vision\n"
+"  --lora FILE          experimental: load one MAGMA Q/V rank-8 GGUF adapter with --ffn-gguf\n"
 "  --draft-experts N    a DSpark drafter's experts per stage, by model (docs/configuration): one that keeps\n"
 "                       the N most routed by the shipped ranking takes 32, 64, 96 or 128 (default 32; 0 = all);\n"
 "                       one that caches hot experts on the main card takes its slots, 0 to 128 (more is 128;\n"

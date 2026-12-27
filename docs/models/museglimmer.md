@@ -292,3 +292,27 @@ blocks and everything else (attention, head, embedding, norms, drafter) from the
 ## Not supported
 
 - `--gpu-mode peer`: a dense model has no experts to lend; it runs split.
+
+## MAGMA LoRA
+
+The hybrid Glimmer 1.5 30B text path can load one
+[MAGMA S27 adapter](https://huggingface.co/quantumaikr/MAGMA-S27-Glimmer-1.5-30B-LoRA)
+at startup. Keep the matching NVFP4 pack and the MLP GGUF in place.
+Download one adapter, for example:
+
+```sh
+hf download quantumaikr/MAGMA-S27-Glimmer-1.5-30B-LoRA link-27103.gguf --local-dir ./adapters
+```
+
+Append `--lora ./adapters/link-27103.gguf` to the existing `--ffn-gguf`
+command. In the server config, add `"lora": "/absolute/path/to/link-27103.gguf"`
+beside `"ffn-gguf"` in the model entry. Restart the engine and check its log
+for `MAGMA Q/V LoRA rank 8`. Remove the option and restart to restore the base
+model. Use separate prompt caches for different adapters.
+
+This experimental path supports one conversation on one GPU with vision off.
+It expects a muse-glimmer GGUF adapter with 16 FP32 tensors, rank 8 and alpha 16
+on Q and V at zero-based layers 32, 34, 36 and 38. It applies the update before
+rotary attention and KV writes, leaving the draft weights unchanged. The engine
+checks layout, not training provenance. Use the base model specified by the
+adapter publisher. Other layouts, PEFT directories and adapter stacking are unsupported.

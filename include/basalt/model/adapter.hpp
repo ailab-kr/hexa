@@ -123,6 +123,7 @@ struct LoadRequest {
     std::string kv;                   ///< --kv: the KV storage as the model names it, checked by its flags (empty: default)
     int loops = 0;                    ///< --loops: a looped model's runs of its middle layers a token (0: the model's own)
     std::string ffn_gguf;             ///< --ffn-gguf: a GGUF of the same model the MLP's matrices are read from (empty: the pack's)
+    std::string lora;             ///< --lora FILE, a fixed model adapter
     std::string ple_io = "direct";    ///< --ple-io: n-gram table read mode ("direct" or "ram")
     int64_t ple_row_cache = 1048576;  ///< --ple-row-cache: fetched n-gram rows (0: off)
     RopeFlags rope;                   ///< the rope scaling flags, for a model that takes them (rope_flags.hpp)
